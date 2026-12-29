@@ -82,6 +82,7 @@ label.kid input{width:26px;height:26px;accent-color:var(--go)}
       <h3>Pick a place</h3><div class="pics two" id="levels"></div>
       <h3 id="lenTitle">How long?</h3><div class="row" id="mins"></div><p id="bestLine" style="margin:8px 0 0"></p>
       <div id="effortBox"><h3>How hard?</h3><div class="row" id="efforts"></div></div>
+      <div id="voiceBox" hidden><h3>Pick a voice</h3><div class="row" id="voices"></div></div>
       <p id="net" role="status"></p>
       <button class="go" id="main">Connect rower</button>
       <div class="row">
@@ -257,7 +258,17 @@ function tone(f, t = .13, type = 'triangle', v = .16, wait = 0) {
   o.connect(a).connect(ac.destination); o.start(at); o.stop(at + t);
 }
 const scale = [523, 587, 659, 784, 880, 1047, 1175, 1319];
-function talk(s) { if (!save.sound || !window.speechSynthesis) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s); u.lang = 'en-US'; u.rate = .95; u.pitch = 1.15; speechSynthesis.speak(u); } catch (e) {} }
+// Voices come from the device itself. Men's voices are listed first, the better-sounding versions ahead of the basic ones.
+const MEN = ['Aaron', 'Evan', 'Nathan', 'Tom', 'Alex', 'Daniel', 'Arthur', 'Gordon', 'Oliver', 'Lee', 'Rishi', 'Reed', 'Eddy', 'Rocko', 'Ralph', 'Fred', 'Grandpa', 'Junior', 'David', 'Mark', 'Guy'];
+const nick = v => v.name.replace(/^(Microsoft|Google) /, '').split(/[ (]/)[0], good = v => /premium/i.test(v.name + v.voiceURI) ? 2 : /enhanced/i.test(v.name + v.voiceURI) ? 1 : 0;
+function voiceList() {
+  let a = []; try { a = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)); } catch (e) {}
+  const best = {}; for (const v of a) { const n = nick(v); if (!best[n] || good(v) > good(best[n])) best[n] = v; }
+  const man = MEN.filter(n => best[n]).sort((x, y) => good(best[y]) - good(best[x])), rest = ['Samantha', 'Karen', 'Moira', 'Tessa', 'Zira'].filter(n => best[n]);
+  return [...man.slice(0, 6), ...rest.slice(0, 2)].map(n => [n, best[n], man.includes(n)]);
+}
+const voiceOf = p => { const l = voiceList(); return l.find(q => p && q[0] === p.voice) || (p && p.kid ? l.find(q => q[2]) : null) || null; };
+function talk(s, always) { if ((!save.sound && !always) || !window.speechSynthesis) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s), q = voiceOf(me()); if (q) { u.voice = q[1]; u.lang = q[1].lang; } else u.lang = 'en-US'; u.rate = .95; u.pitch = q && q[2] ? 1 : 1.15; speechSynthesis.speak(u); } catch (e) {} }
 
 /* ---------- Things to collect: each drawn in a -1..1 box ---------- */
 const disc = (g, x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); };
@@ -629,7 +640,7 @@ function finish() {
   const tm = x => Math.floor(x / 60) + ':' + (x % 60 < 10 ? '0' : '') + (Math.floor(x % 60 * 10) / 10).toFixed(1);
   const facts = R.race ? (p.kid ? [[R.done ? R.race : Math.round(R.d), 'meters raced']] : [[tm(R.t), R.done ? 'for ' + R.race + ' m' : 'raced'], ...(R.done && R.ghost ? [[(R.t < R.ghost.time ? '−' : '+') + Math.abs(R.t - R.ghost.time).toFixed(1) + ' s', 'against your best']] : []), [Math.round(avg), 'average strokes/min'], [Math.round(R.cnt ? R.sumW / R.cnt : 0), 'average watts'], [row.cals, 'calories (rower’s count)']]) : p.kid ? [[R.n, 'treasures']] : [[R.n + ' of ' + total, 'collected'], [R.best, 'best streak'], [m, 'meters'], [Math.round(avg), 'average strokes/min'], [Math.round(R.cnt ? R.sumW / R.cnt : 0), 'average watts'], [row.cals, 'calories (rower’s count)']];
   $('facts').innerHTML = facts.map(([a, b]) => `<div><b>${a}</b>${b}</div>`).join('');
-  R.report = ['SKY OARS RUN v4', p.level + ' | ' + (p.kid ? 'kid' : p.effort || 'steady') + ' | base ' + usedBase + ' | ' + (R.sim ? 'practice' : 'rower') + ' | screen ' + W + 'x' + H + (p.kid || R.race ? '' : ' | cue lead now ' + (p.lead || 8) + ' s, boat trailed by ' + (lag === null ? '?' : lag) + ' s'), 'got ' + R.n + '/' + total + ' m ' + m + ' strokes ' + row.count, R.race ? 'race ' + R.race + ' time ' + R.t.toFixed(1) + ' | sec,rate,watts,me,ghost' : 'sec,rate,rower rate,watts,height,target', ...R.log].join('\n');
+  R.report = ['SKY OARS RUN v5', p.level + ' | ' + (p.kid ? 'kid' : p.effort || 'steady') + ' | base ' + usedBase + ' | ' + (R.sim ? 'practice' : 'rower') + ' | screen ' + W + 'x' + H + (p.kid || R.race ? '' : ' | cue lead now ' + (p.lead || 8) + ' s, boat trailed by ' + (lag === null ? '?' : lag) + ' s'), 'got ' + R.n + '/' + total + ' m ' + m + ' strokes ' + row.count, R.race ? 'race ' + R.race + ' time ' + R.t.toFixed(1) + ' | sec,rate,watts,me,ghost' : 'sec,rate,rower rate,watts,height,target', ...R.log].join('\n');
   $('logText').hidden = true; $('doneSheet').hidden = false;
 }
 $('copyLog').onclick = async () => { const t = $('logText'); t.value = run.report; try { await navigator.clipboard.writeText(t.value); $('copyLog').textContent = 'Copied'; } catch (e) { t.hidden = false; t.focus(); t.setSelectionRange(0, 1e6); $('copyLog').textContent = 'Select the text and copy'; } setTimeout(() => $('copyLog').textContent = 'Copy run details', 2500); };
@@ -718,6 +729,7 @@ function drawHome() {
   if (ghost) choices($('mins'), (p.kid ? [100, 200, 300] : [500, 1000, 2000]).map(m => [m, num(m) + ' m']), raceLen(p), v => set(p.kid ? 'krace' : 'race', v));
   else if (p.kid) choices($('mins'), [2, 3, 5].map(m => [m, m + ' min']), p.kmin || 2, v => set('kmin', v)); else choices($('mins'), [5, 10, 15, 20, 30].map(m => [m, m + ' min']), p.min || 10, v => set('min', v));
   $('effortBox').hidden = !!p.kid || ghost; choices($('efforts'), [['easy', 'Easy'], ['steady', 'Steady'], ['push', 'Push me']], p.effort || 'steady', v => set('effort', v));
+  const vl = p.kid ? voiceList() : []; $('voiceBox').hidden = !vl.length; if (vl.length) { const q = voiceOf(p); choices($('voices'), vl.map(v => [v[0], v[0]]), q && q[0], n => { set('voice', n); talk('Hi, I’m ' + n + '! 3 pink hearts!', true); }); }
   $('main').textContent = row.on ? (ghost ? 'Race!' : 'Fly!') : 'Connect rower'; $('showAll').hidden = row.on; $('redo').hidden = !p.base;
   if (row.on) $('net').textContent = 'Rower connected.' + (p.base ? '' : ' Your first flight starts with a short warm-up.');
   $('remove').textContent = sure ? 'Tap again to delete ' + p.name + '’s album' : 'Remove player';
@@ -741,6 +753,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 drawHome(); requestAnimationFrame(frame);
+try { speechSynthesis.addEventListener('voiceschanged', () => { if (!run) drawHome(); }); } catch (e) {}
 if (!navigator.bluetooth) net('This browser can’t use Bluetooth. On an iPad or iPhone, open this page in the Bluefy app. You can still try it without the rower.');
 window.skyTest = { parseMaker, delayOf, strokeRate, feed, row, get run() { return run; }, parseRower };
 }

@@ -193,9 +193,13 @@ function feed(d) {
 }
 /* The R26 takes 8-10 s to work out a rate after a pause, and sometimes spikes. So time the strokes here too,
    and trust the rower's own number only when the two roughly agree. */
-const hits = [];
-function countStroke(now, n) { if (hits.length && now - hits[hits.length - 1] > 5500) hits.length = 0; const from = hits.length ? hits[hits.length - 1] : now - 1; for (let i = 1; i <= Math.min(n, 3); i++) hits.push(from + (now - from) * i / Math.min(n, 3)); while (hits.length > 5) hits.shift(); }
-function trueRate(rep, base) { const n = hits.length, sane = rep > 0 && rep <= 50; if (n < 3) return Math.max(sane ? rep : 0, base * .85); const per = k => Math.min(48, Math.max(8, 60000 * k / (hits[n - 1] - hits[n - 1 - k]))), est = per(n - 1), quick = per(2); if (!sane || rep < est * .72 || rep > est * 1.4) return quick * .5 + est * .5; return Math.abs(quick / rep - 1) < .25 ? rep : rep + (quick - rep) * .7; } // lean toward the newest strokes when the pace is changing
+const hits = []; let began = 0;
+function countStroke(now, n) { if (hits.length && now - hits[hits.length - 1] > 5500) hits.length = 0; if (!hits.length) began = now; const from = hits.length ? hits[hits.length - 1] : now - 1; for (let i = 1; i <= Math.min(n, 3); i++) hits.push(from + (now - from) * i / Math.min(n, 3)); while (hits.length > 5) hits.shift(); }
+function trueRate(rep, base) { const n = hits.length, sane = rep > 0 && rep <= 50; if (n < 3) return Math.max(sane ? rep : 0, base * .85);
+  const per = k => Math.min(48, Math.max(8, 60000 * k / (hits[n - 1] - hits[n - 1 - k]))), est = per(n - 1), quick = per(2);
+  if (!sane || rep > quick * 1.8) return (quick + est) / 2;                         // a false spike
+  if (performance.now() - began < 12000 && rep < est * .8) return est;              // still catching up after a pause
+  return rep; }
 function strokeRate() {
   const quiet = (performance.now() - row.lastStroke) / 1000; if (quiet > 7) return 0;
   const r = trueRate(row.rate, (run && run.p.base) || 24); return quiet > clamp(1.8 * 60 / Math.max(r, 10), 3, 7) ? 0 : r;
@@ -625,7 +629,7 @@ function finish() {
   const tm = x => Math.floor(x / 60) + ':' + (x % 60 < 10 ? '0' : '') + (Math.floor(x % 60 * 10) / 10).toFixed(1);
   const facts = R.race ? (p.kid ? [[R.done ? R.race : Math.round(R.d), 'meters raced']] : [[tm(R.t), R.done ? 'for ' + R.race + ' m' : 'raced'], ...(R.done && R.ghost ? [[(R.t < R.ghost.time ? '−' : '+') + Math.abs(R.t - R.ghost.time).toFixed(1) + ' s', 'against your best']] : []), [Math.round(avg), 'average strokes/min'], [Math.round(R.cnt ? R.sumW / R.cnt : 0), 'average watts'], [row.cals, 'calories (rower’s count)']]) : p.kid ? [[R.n, 'treasures']] : [[R.n + ' of ' + total, 'collected'], [R.best, 'best streak'], [m, 'meters'], [Math.round(avg), 'average strokes/min'], [Math.round(R.cnt ? R.sumW / R.cnt : 0), 'average watts'], [row.cals, 'calories (rower’s count)']];
   $('facts').innerHTML = facts.map(([a, b]) => `<div><b>${a}</b>${b}</div>`).join('');
-  R.report = ['SKY OARS RUN v3', p.level + ' | ' + (p.kid ? 'kid' : p.effort || 'steady') + ' | base ' + usedBase + ' | ' + (R.sim ? 'practice' : 'rower') + ' | screen ' + W + 'x' + H + (p.kid || R.race ? '' : ' | cue lead now ' + (p.lead || 8) + ' s, boat trailed by ' + (lag === null ? '?' : lag) + ' s'), 'got ' + R.n + '/' + total + ' m ' + m + ' strokes ' + row.count, R.race ? 'race ' + R.race + ' time ' + R.t.toFixed(1) + ' | sec,rate,watts,me,ghost' : 'sec,rate,rower rate,watts,height,target', ...R.log].join('\n');
+  R.report = ['SKY OARS RUN v4', p.level + ' | ' + (p.kid ? 'kid' : p.effort || 'steady') + ' | base ' + usedBase + ' | ' + (R.sim ? 'practice' : 'rower') + ' | screen ' + W + 'x' + H + (p.kid || R.race ? '' : ' | cue lead now ' + (p.lead || 8) + ' s, boat trailed by ' + (lag === null ? '?' : lag) + ' s'), 'got ' + R.n + '/' + total + ' m ' + m + ' strokes ' + row.count, R.race ? 'race ' + R.race + ' time ' + R.t.toFixed(1) + ' | sec,rate,watts,me,ghost' : 'sec,rate,rower rate,watts,height,target', ...R.log].join('\n');
   $('logText').hidden = true; $('doneSheet').hidden = false;
 }
 $('copyLog').onclick = async () => { const t = $('logText'); t.value = run.report; try { await navigator.clipboard.writeText(t.value); $('copyLog').textContent = 'Copied'; } catch (e) { t.hidden = false; t.focus(); t.setSelectionRange(0, 1e6); $('copyLog').textContent = 'Select the text and copy'; } setTimeout(() => $('copyLog').textContent = 'Copy run details', 2500); };

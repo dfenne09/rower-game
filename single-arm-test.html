@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Single arm test</title>
+<style>
+:root{color-scheme:light;--ink:#2b2350;--go:#e2395b;--sea:#14788a;--pale:#eef8f6}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--pale);color:var(--ink);font:18px/1.45 "Avenir Next",ui-rounded,system-ui,sans-serif}
+main{max-width:900px;margin:0 auto;padding:18px 16px 48px}
+h1{font-size:36px;line-height:1.05;margin:0 0 8px}h2{font-size:23px;margin:26px 0 6px}p{margin:0 0 12px}
+button{font:700 19px/1.2 inherit;font-family:inherit;min-height:56px;padding:12px 20px;border:0;border-radius:16px;background:var(--go);color:#fff;margin:0 8px 10px 0}
+button.alt{background:var(--sea)}button:disabled{opacity:.4}button:focus-visible{outline:4px solid #ffd23f}
+#status{background:#fff;border-radius:16px;padding:14px 16px;font-weight:600;margin:6px 0 14px}
+#stage{background:var(--sea);color:#fff;border-radius:22px;padding:18px;text-align:center;transition:background .2s}
+#cue{font-weight:800;font-size:clamp(34px,8vw,64px);line-height:1.05}
+#sub{font-size:20px;font-weight:600;margin-top:4px;min-height:1.5em}
+#arms{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}
+#arms div{border-radius:18px;padding:26px 6px;background:#ffffff26;font-weight:800;font-size:26px}
+#arms div.on{background:#ffd23f;color:var(--ink)}
+#strokes{font-weight:700}
+#found{background:#fff;border-radius:16px;padding:14px 16px}
+textarea{width:100%;height:170px;border:0;border-radius:16px;padding:12px;font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);background:#fff}
+</style>
+</head>
+<body>
+<main>
+<h1>Single arm test</h1>
+<p>This finds out whether the rower can tell your left arm from your right. Set a light resistance first, and close the MERACH app.</p>
+<div id="status" role="status">Pull the handles to wake the rower, then connect.</div>
+<button id="connect">Connect rower</button>
+<button id="run" disabled>Start the test</button>
+<button id="stop" class="alt" hidden>Stop</button>
+
+<div id="stage">
+  <div id="cue">Ready when you are</div><div id="sub">About 2½ minutes, with rests</div>
+  <div id="arms"><div id="L">Left</div><div id="R">Right</div></div>
+  <div id="strokes">Strokes counted: 0</div>
+</div>
+
+<h2>What it found</h2>
+<div id="found">Nothing yet. Connect and run the test.</div>
+
+<h2>Camera check (optional)</h2>
+<p>If the rower can’t tell your arms apart, the camera might. This turns it on for about two seconds to see if it works here. No picture is saved or sent.</p>
+<button id="cam" class="alt">Check the camera</button> <span id="camOut" role="status"></span>
+
+<h2>Results to send back</h2>
+<p>Copy this and paste it into our chat, even if something goes wrong.</p>
+<button id="copy">Copy results</button>
+<textarea id="report" readonly aria-label="Test results"></textarea>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+const full = n => '0000' + n.toString(16).padStart(4, '0') + '-0000-1000-8000-00805f9b34fb';
+const FTMS = full(0x1826);
+// A page may only open services it names in advance, so name the ones fitness gear commonly uses
+const SERVICES = [0x1826, 0x180a, 0x180d, 0x180f, 0x1816, 0x1818, 0xfff0, 0xffe0, 0xffe5, 0xff00, 0xffb0, 0xfee0, 0xfee7, 0xfd00].map(full)
+  .concat('6e400001-b5a3-f393-e0a9-e50e24dcca9e', '49535343-fe7d-4ae5-8fa9-9fafd205e455');
+const PLAN = [['ready', 7, 'Get ready', ''], ['left', 25, 'Left arm only', 'L'], ['rest', 10, 'Rest', ''], ['right', 25, 'Right arm only', 'R'], ['rest', 10, 'Rest', ''], ['both', 25, 'Both arms together', 'LR'], ['rest', 10, 'Rest', ''], ['alternate', 25, 'Take turns: left, right', 'LR'], ['settle', 6, 'Stop and rest', '']];
+const TOTAL = PLAN.reduce((a, p) => a + p[1], 0);
+
+let device = null, busy = false, chans = [], packets = [], notes = [], camera = 'not checked', dropped = 0;
+let t0 = 0, phase = '', strokes = null, counted = {}, wake = null;
+const say = m => { $('status').textContent = m; };
+const talk = s => { try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s); u.lang = 'en-US'; speechSynthesis.speak(u); } catch (e) {} };
+const hex = v => { let h = ''; for (let i = 0; i < v.byteLength; i++) h += v.getUint8(i).toString(16).padStart(2, '0'); return h; };
+const limit = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timed out')), ms))]);
+const shortId = u => { u = String(u).toLowerCase(); return u.length === 36 && u.endsWith('-0000-1000-8000-00805f9b34fb') ? u.slice(4, 8) : u; };
+
+function onData(i, v) {
+  if (!v) return;
+  const h = hex(v), c = chans[i]; c.n++;
+  // Standard rower packet: the stroke count follows the stroke rate when flag bit 0 is clear
+  if (c.id === '2ad1' && v.byteLength >= 5 && !(v.getUint16(0, true) & 1)) {
+    const n = v.getUint16(3, true);
+    if (strokes !== null && n > strokes && n - strokes < 20 && phase) counted[phase] = (counted[phase] || 0) + n - strokes;
+    strokes = n; $('strokes').textContent = 'Strokes counted: ' + (phase && counted[phase] || 0);
+  }
+  if (t0) packets.push({ t: (performance.now() - t0) / 1000, p: phase, i, h });
+  if (!t0 && !busy && $('run').disabled) ready();
+}
+
+const ready = () => { say('Connected and receiving data. Tap Start the test when you’re ready.'); $('run').disabled = false; };
+async function connect() {
+  if (busy) return;
+  if (!navigator.bluetooth) { say('This browser can’t use Bluetooth. Open this page in the Bluefy app.'); return report(); }
+  busy = true; $('connect').disabled = true;
+  try {
+    say('Choose your rower. It starts with MRK.');
+    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [FTMS] }, { namePrefix: 'MRK' }, { namePrefix: 'MERACH' }], optionalServices: SERVICES });
+    device.addEventListener('gattserverdisconnected', () => { dropped++; notes.push('disconnected'); $('run').disabled = true; if (t0) finish('The rower disconnected, so the test stopped early.'); else { say('The rower disconnected. Pull the handles and connect again.'); report(); } });
+    say('Connecting…');
+    const server = await limit(device.gatt.connect(), 20000);
+    let list = [];
+    try { list = await limit(server.getPrimaryServices(), 12000); } catch (e) { notes.push('service list: ' + e.message); }
+    if (!list.length) for (const u of SERVICES) { try { list.push(await limit(server.getPrimaryService(u), 3000)); } catch (e) {} }
+    chans = [];
+    for (const s of list) {
+      let cs = [];
+      try { cs = await limit(s.getCharacteristics(), 8000); } catch (e) { notes.push('channels of ' + shortId(s.uuid) + ': ' + e.message); }
+      for (const ch of cs) {
+        const pr = ch.properties || {}, c = { ch, svc: shortId(s.uuid), id: shortId(ch.uuid), n: 0, listen: '', read: '', props: ['read', 'write', 'writeWithoutResponse', 'notify', 'indicate'].filter(k => pr[k]).join('+') };
+        const i = chans.push(c) - 1;
+        say('Checking channel ' + (i + 1) + '…');
+        const heart = c.svc === '180a'; // device information can include a serial number: skip it
+        if (pr.read && !heart) { try { c.read = hex(await limit(ch.readValue(), 3000)); } catch (e) { c.read = 'failed'; } }
+        if (pr.notify || pr.indicate) {
+          ch.addEventListener('characteristicvaluechanged', e => onData(i, e.target.value));
+          try { await limit(ch.startNotifications(), 4000); c.listen = 'yes'; } catch (e) { c.listen = 'failed'; }
+        }
+      }
+    }
+    const live = chans.filter(c => c.listen === 'yes').length;
+    if (!live) throw new Error('no live channels were found');
+    if (chans.some(c => c.n)) ready(); else { say('Connected to ' + live + ' live channels. Pull once so data starts.'); setTimeout(() => { if (device && device.gatt.connected && !t0) $('run').disabled = false; }, 6000); }
+  } catch (e) {
+    notes.push(e.name + ': ' + e.message);
+    say(e.name === 'NotFoundError' ? 'No rower was chosen. Pull the handles to wake it, then try again.' : 'Couldn’t connect: ' + e.message);
+  } finally { busy = false; $('connect').disabled = false; report(); }
+}
+
+/* ---- Guided test ---- */
+let timer = 0, lastPart = -1;
+$('run').onclick = async () => {
+  packets = []; counted = {}; lastPart = -1; phase = 'ready'; t0 = performance.now();
+  $('run').disabled = true; $('connect').disabled = true; $('stop').hidden = false; say('Test running.');
+  $('stage').scrollIntoView({ block: 'center' });
+  timer = setInterval(tick, 200); tick();
+  try { wake = await navigator.wakeLock.request('screen'); } catch (e) {}
+};
+$('stop').onclick = () => finish('Test stopped early.');
+function tick() {
+  let s = (performance.now() - t0) / 1000, i = 0;
+  while (i < PLAN.length && s >= PLAN[i][1]) { s -= PLAN[i][1]; i++; }
+  if (i >= PLAN.length) return finish('All done. Copy the results below and paste them into our chat.');
+  const [id, len, text, arms] = PLAN[i];
+  if (i !== lastPart) {
+    lastPart = i; phase = id; $('cue').textContent = text; $('strokes').textContent = 'Strokes counted: 0';
+    $('L').className = arms.includes('L') ? 'on' : ''; $('R').className = arms.includes('R') ? 'on' : '';
+    talk(id === 'ready' ? 'Get ready. Left arm first.' : id === 'rest' ? 'Rest. Next, ' + PLAN[i + 1][2] : id === 'settle' ? 'Stop and rest.' : text + '. Go!');
+  }
+  $('sub').textContent = (id === 'rest' || id === 'ready' ? 'Next: ' + PLAN[i + 1][2].toLowerCase() + ' in ' : arms ? 'Smooth, steady pulls: ' : '') + Math.ceil(len - s);
+}
+function finish(msg) {
+  if (!t0) return; clearInterval(timer); t0 = 0; phase = '';
+  $('L').className = $('R').className = ''; $('cue').textContent = 'Finished'; $('sub').textContent = ''; $('stop').hidden = true;
+  $('connect').disabled = false; $('run').disabled = !(device && device.gatt.connected); say(msg); talk('Finished. Good work.');
+  try { wake && wake.release(); } catch (e) {}
+  judge(); report();
+}
+
+/* Look for any byte that holds one set of values on left pulls and a different set on right pulls */
+let clues = [];
+function judge() {
+  clues = []; const groups = {};
+  for (const q of packets) { const k = q.i + '|' + q.h.length + '|' + (chans[q.i].id === '2ad1' ? q.h.slice(0, 4) : ''); (groups[k] = groups[k] || []).push(q); }
+  for (const k in groups) {
+    const g = groups[k], i = +k.split('|')[0], len = g[0].h.length / 2, at = (q, b) => parseInt(q.h.substr(b * 2, 2), 16);
+    // Skip the first seconds of each part, while old values are still showing
+    const inPart = p => { const a = g.filter(q => q.p === p); return a.length ? a.filter(q => q.t > a[0].t + 5) : []; };
+    const L = inPart('left'), R = inPart('right'); if (L.length < 4 || R.length < 4) continue;
+    for (let b = 0; b < len; b++) {
+      const all = g.map(q => at(q, b)); if (all.every((v, j) => !j || v >= all[j - 1])) continue; // a counter or a constant
+      const l = new Set(L.map(q => at(q, b))), r = new Set(R.map(q => at(q, b)));
+      if (l.size <= 3 && r.size <= 3 && ![...l].some(v => r.has(v))) clues.push(`channel ${chans[i].id} byte ${b}: left ${[...l].join('/')} right ${[...r].join('/')}`);
+    }
+  }
+  const n = p => counted[p] || 0, l = n('left'), r = n('right'), extra = chans.filter(c => c.n && c.id !== '2ad1').length;
+  const out = [`Strokes the rower counted: left ${l}, right ${r}, both ${n('both')}, taking turns ${n('alternate')}.`];
+  if ((l >= 4 && r <= 1) || (r >= 4 && l <= 1)) out.push(`It only counted the ${l > r ? 'left' : 'right'} arm. That difference might be usable for steering.`);
+  out.push(clues.length ? 'Promising: ' + clues.length + ' value' + (clues.length > 1 ? 's' : '') + ' changed between left and right. I need the results to confirm it’s real.' : 'No clear left or right signal stood out. Send the results anyway, because the raw data may show something subtler.');
+  out.push(extra ? extra + ' extra live channel' + (extra > 1 ? 's' : '') + ' sent data besides the standard one.' : 'Only the standard rower channel sent data.');
+  $('found').textContent = ''; for (const s of out) { const p = document.createElement('p'); p.textContent = s; $('found').append(p); }
+}
+
+function report() {
+  const lines = ['SINGLE ARM TEST v1', 'Browser: ' + navigator.userAgent, 'Device: ' + (device ? device.name || '(no name)' : 'none') + ' | drops ' + dropped + ' | camera: ' + camera,
+    'Strokes: ' + ['left', 'right', 'both', 'alternate', 'rest'].map(p => p + ' ' + (counted[p] || 0)).join(', '), 'Clues: ' + (clues.join('; ') || 'none'), 'CHANNELS',
+    ...chans.map((c, i) => `${i} ${c.svc}/${c.id} [${c.props}]${c.listen ? ' listen ' + c.listen : ''} packets ${c.n}${c.read ? ' read ' + c.read : ''}`), ...notes.map(n => '- ' + n)];
+  if (packets.length) {
+    lines.push('PACKETS sec channel data (repeats of the last packet on a channel are skipped)');
+    let part = ''; const last = {};
+    for (const q of packets) {
+      if (q.p !== part) { part = q.p; lines.push('[' + part + ']'); for (const k in last) delete last[k]; }
+      const k = q.i + '|' + q.h.length; if (last[k] === q.h) continue; last[k] = q.h; lines.push(q.t.toFixed(1) + ' ' + q.i + ' ' + q.h);
+      if (lines.length > 900) { lines.push('(cut off)'); break; }
+    }
+  }
+  $('report').value = lines.join('\n');
+}
+
+$('connect').onclick = connect;
+$('cam').onclick = async () => {
+  $('camOut').textContent = 'Checking…';
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('not offered by this browser');
+    const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } }), set = st.getVideoTracks()[0].getSettings();
+    await new Promise(ok => setTimeout(ok, 1500)); st.getTracks().forEach(t => t.stop());
+    camera = 'works ' + (set.width || '?') + 'x' + (set.height || '?'); $('camOut').textContent = 'The camera works here. It’s off again now.';
+  } catch (e) { camera = 'no: ' + e.name + ' ' + e.message; $('camOut').textContent = 'The camera didn’t work here: ' + e.message; }
+  report();
+};
+$('copy').onclick = async () => {
+  report(); const r = $('report');
+  try { await navigator.clipboard.writeText(r.value); $('copy').textContent = 'Copied'; }
+  catch (e) { r.focus(); r.setSelectionRange(0, 1e6); $('copy').textContent = 'Selected: tap Copy'; }
+  setTimeout(() => { $('copy').textContent = 'Copy results'; }, 2500);
+};
+if (!navigator.bluetooth) say('This browser can’t use Bluetooth. Open this page in the Bluefy app.');
+report();
+}
+</script>
+</body>
+</html>

@@ -27,6 +27,12 @@ button:disabled{opacity:.45}
 .pics.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .pics button{padding:6px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:15px}
 .pics canvas{width:100%;height:auto;border-radius:10px}
+#mapBtn{width:100%;margin-top:14px;text-align:left;background:var(--sea);color:#fff;display:block}
+#mapBtn span{display:block;font-weight:600;font-size:15px;margin-top:4px}
+.bar{display:block;height:10px;border-radius:9px;background:#ffffff45;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--sun);border-radius:9px}
+.pics button.lock canvas{filter:grayscale(1);opacity:.38}
+#map{width:100%;display:block;border-radius:18px;margin:8px 0 12px}
+#mapCard{width:min(100%,900px)}#mapCard .bar{background:#cfe3e4}
 #net{margin:16px 0 10px;font-weight:600}
 input[type=text]{font:600 18px/1.2 inherit;font-family:inherit;width:100%;min-height:50px;border:3px solid var(--sea);border-radius:14px;padding:8px 14px;background:#fff;color:var(--ink);-webkit-user-select:text;user-select:text}
 label.kid{display:flex;align-items:center;gap:10px;min-height:48px;font-weight:600}
@@ -52,7 +58,7 @@ label.kid input{width:26px;height:26px;accent-color:var(--go)}
 .haul .no canvas{filter:grayscale(1);opacity:.22}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:10px 0 14px}
 .facts b{display:block;font-size:28px;line-height:1.1}
-@media(max-width:370px){#hud .stat{padding:5px 7px}#hud .stat b{font-size:20px}#hud .stat span{font-size:12px}#hud .top{left:6px;right:6px;gap:4px}#hud button{padding:8px 11px}#hud .m{display:none}}
+@media(max-width:370px){#hud .stat{padding:5px 7px}#hud .stat b{font-size:20px}#hud .stat span{font-size:12px}#hud .top{left:6px;right:6px;gap:4px}#hud button{padding:8px 11px}#hud:not(.race) .m,#hud.race #s-rate{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -70,9 +76,11 @@ label.kid input{width:26px;height:26px;accent-color:var(--go)}
       <div class="row"><button class="sea" type="submit">Add player</button><button type="button" id="cancelAdd">Cancel</button></div>
     </form>
     <div id="setup">
+      <button type="button" id="mapBtn"></button>
+      <h3>What kind of trip?</h3><div class="row" id="modes"></div>
       <h3>Pick a boat</h3><div class="pics" id="boats"></div>
       <h3>Pick a place</h3><div class="pics two" id="levels"></div>
-      <h3>How long?</h3><div class="row" id="mins"></div>
+      <h3 id="lenTitle">How long?</h3><div class="row" id="mins"></div><p id="bestLine" style="margin:8px 0 0"></p>
       <div id="effortBox"><h3>How hard?</h3><div class="row" id="efforts"></div></div>
       <p id="net" role="status"></p>
       <button class="go" id="main">Connect rower</button>
@@ -83,18 +91,18 @@ label.kid input{width:26px;height:26px;accent-color:var(--go)}
         <button class="link" id="showAll">Rower not listed?</button>
         <button class="link" id="remove">Remove player</button>
       </div>
-      <p id="voy"></p>
+      
     </div>
   </div>
 </div>
 
 <div id="hud" hidden>
   <div class="top">
-    <div class="stat"><b id="h-time">0:00</b><span>left</span></div>
-    <div class="stat"><b id="h-rate">0</b><span id="h-rl">strokes/min</span></div>
-    <div class="stat adult m"><b id="h-m">0</b><span>meters</span></div>
+    <div class="stat" id="s-time"><b id="h-time">0:00</b><span id="l-time">left</span></div>
+    <div class="stat" id="s-rate"><b id="h-rate">0</b><span id="h-rl">strokes/min</span></div>
+    <div class="stat adult m"><b id="h-m">0</b><span id="l-m">meters</span></div>
     <div class="sp"></div>
-    <div class="stat"><b id="h-n">0</b><span>collected</span></div>
+    <div class="stat"><b id="h-n">0</b><span id="l-n">collected</span></div>
     <button id="stop" aria-label="Pause">❚❚</button>
   </div>
   <div id="pop"></div>
@@ -115,6 +123,12 @@ label.kid input{width:26px;height:26px;accent-color:var(--go)}
   <textarea id="logText" readonly hidden style="width:100%;height:110px" aria-label="Run details"></textarea>
 </div></div>
 
+<div class="sheet" id="mapSheet" hidden><div class="card" id="mapCard">
+  <h2>Family voyage</h2><p id="mapText"></p><canvas id="map" role="img" aria-label="Map of the family voyage"></canvas>
+  <p id="mapWho"></p>
+  <button class="go" id="closeMap">Close</button><button class="link" id="unlockAll"></button>
+</div></div>
+
 <div class="sheet" id="albumSheet" hidden><div class="card">
   <h2 id="albumTitle"></h2><div id="albumBody"></div><button class="go" id="closeAlbum">Close</button>
 </div></div>
@@ -132,6 +146,15 @@ let save = { v: 1, players: [], voyage: 0, cur: null, sound: true };
 try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v === 1) save = Object.assign(save, s); } catch (e) {}
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} };
 const me = () => save.players.find(p => p.id === save.cur);
+
+/* ---------- Voyage: shared meters open places and boats ---------- */
+const PORTS = [[0, 'home', '', 'Home Harbor'], [1500, 'level', 'garden', 'Garden Canals'], [3000, 'boat', 'canoe', 'Canoe'], [6000, 'level', 'caves', 'Crystal Caves'], [9000, 'boat', 'shell', 'Racing shell'], [13000, 'level', 'fjord', 'Viking Fjord'], [18000, 'boat', 'dragon', 'Dragon boat'], [24000, 'level', 'volcano', 'Dragon Volcano'], [32000, 'trail', 'gold', 'Golden trail'], [45000, 'trail', 'rainbow', 'Rainbow trail']];
+const LAP = 45000, num = n => Math.round(n).toLocaleString('en-US');
+if (!save.had) save.had = [...new Set(save.players.flatMap(p => [p.boat, p.level, ...(p.runs || []).map(q => q.level)]))]; // keep what each player was already using
+const portOf = id => PORTS.find(q => q[2] === id && id);
+const isOpen = id => { const q = portOf(id); return !q || !!save.all || save.voyage >= q[0] || save.had.includes(id); };
+const nextPort = () => PORTS.find(q => save.voyage < q[0]);
+const nextText = () => { const n = nextPort(); return n ? num(n[0] - save.voyage) + ' meters to ' + n[3] : 'Whole map finished! Sailing around again'; };
 
 /* ---------- Rower ----------
    Tuned to an R26 recording: two packets about every 0.8 s, distance in 10 m steps, watts that
@@ -271,6 +294,7 @@ const ITEMS = {
   greenegg: egg('green dragon egg', 'green dragon eggs', 'Green eggs', '#35a853', '#b6ecab'),
   purpleegg: egg('purple dragon egg', 'purple dragon eggs', 'Purple eggs', '#8a48c6', '#dcbcff'),
   flame: { one: 'orange flame', many: 'orange flames', name: 'Flames', draw(g) { shape(g, '#ff6a24', 'M.05-.95C.1-.5.75-.2.7.35C.66.75.35.92 0 .92C-.4.92-.7.7-.7.3C-.7 0-.5-.15-.42-.42C-.25-.3-.2-.2-.18-.05C0-.3.08-.6.05-.95Z'); shape(g, '#ffd23f', 'M.05-.15C.1.1.38.2.36.48C.34.72.18.82 0 .82C-.2.82-.36.7-.36.48C-.36.3-.2.25-.18.1C-.08.15-.05.2-.03.28C.05.15.07 0 .05-.15Z'); } },
+  ribbon: { one: 'race ribbon', many: 'race ribbons', name: 'Race ribbons', draw(g) { shape(g, '#1f6fd0', 'M-.45.2L-.62.95L-.3.76L-.08.95L0 .3ZM.45.2L.62.95L.3.76L.08.95L0 .3Z'); star(g, '#3b8fe8', 12, .62, .52); disc(g, 0, 0, .46, '#fff6e6'); g.save(); g.scale(.32, .32); star(g, '#ffc22e'); g.restore(); } },
   goldegg: { rare: 1, ...egg('golden dragon egg', 'golden dragon eggs', 'Golden eggs', '#ffbf1f', '#fff2b0') },
   rainbow: { rare: 1, one: 'rainbow', many: 'rainbows', name: 'Rainbows', draw(g) { ['#e5394f', '#ff9420', '#ffd531', '#43b655', '#3b8fe8'].forEach((c, i) => { g.strokeStyle = c; g.lineWidth = .16; g.beginPath(); g.arc(0, .4, .85 - i * .14, Math.PI, 0); g.stroke(); }); for (const x of [-.6, .6]) { disc(g, x - .14, .45, .2, '#fff'); disc(g, x + .14, .45, .2, '#fff'); disc(g, x, .32, .2, '#fff'); } } }
 };
@@ -297,14 +321,25 @@ function oars(g, ph, c) {
 const wing = (g, t, c1, c2) => { g.save(); g.translate(-8, 8); g.rotate(Math.sin(t * 5) * .28 - .15); shape(g, c1, 'M0 0Q-30-62-86-58Q-70-44-74-30Q-56-34-52-16Q-34-20-26 0Q-12 8 0 0Z'); shape(g, c2, 'M-6-4Q-32-44-70-50Q-40-34-26-6Z'); g.restore(); };
 const BOATS = {
   viking: { name: 'Viking ship', trail: '#ffffff', draw(g, ph, t) {
-    shape(g, '#5a3825', 'M-3-98H4V12H-3Z');
-    const b = Math.sin(t * 2) * 5, sail = `M-46-88H48Q${66 + b}-60 48-30H-46Q${-28 + b}-60-46-88Z`;
-    g.save(); g.clip(new Path2D(sail)); g.fillStyle = '#fff6e6'; g.fillRect(-60, -100, 140, 90); g.fillStyle = '#d8344f'; for (let x = -46; x < 80; x += 38) g.fillRect(x, -100, 19, 90); g.restore();
+    const b = Math.sin(t * 2) * 4, w = Math.sin(t * 4) * 4;
+    shape(g, '#4a2c1a', 'M-5-122H1V14H-5Z'); disc(g, -2, -123, 4, '#ffc22e');
+    shape(g, '#ffc22e', `M-5-120Q-20-${126 + w} -40-${114 - w}L-31-108L-41-${101 - w}Q-20-${108 + w} -5-106Z`);
+    const sail = `M-50-98Q0-104 48-98Q${72 + b}-64 52-32Q0-${42 - b} -46-32Q${-26 + b}-64-50-98Z`;
+    g.save(); g.clip(new Path2D(sail)); g.fillStyle = '#1f5f8f'; g.fillRect(-70, -110, 160, 90);
+    shape(g, '#2f7fb8', 'M-70-110L90-20H-70Z'); g.fillStyle = '#fff1d0'; g.fillRect(-70, -99, 160, 8); g.fillRect(-70, -45, 160, 6);
+    g.translate(12 + b * .6, -68); for (let i = 0; i < 8; i++) { g.rotate(TAU / 8); shape(g, '#ffc22e', 'M-3-9L0-21L3-9Z'); } disc(g, 0, 0, 11, '#ffc22e'); disc(g, 0, 0, 6.5, '#1f5f8f'); disc(g, 0, 0, 3, '#fff1d0'); g.restore();
+    g.strokeStyle = '#7a4d2c'; g.lineWidth = 5; g.lineCap = 'round'; g.beginPath(); g.moveTo(-54, -98); g.quadraticCurveTo(0, -105, 52, -98); g.stroke();
     crew(g, ph, ['#2f7f8c', '#c4473c', '#e0a42b']);
-    shape(g, '#6d432a', 'M84 2Q104-14 98-40Q92-56 78-48Q90-44 86-30Q82-12 70 4ZM-82 2Q-104-12-100-36Q-94-50-80-42Q-90-38-88-26Q-84-10-70 4Z');
-    shape(g, '#8f5a38', HULL); g.strokeStyle = '#6d432a'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(-82, 14); g.quadraticCurveTo(0, 32, 84, 14); g.stroke();
-    oars(g, ph, '#d8344f');
-    ['#ffd23f', '#2f8f9d', '#fff6e6', '#ffd23f', '#2f8f9d'].forEach((c, i) => { disc(g, -52 + i * 26, 15, 10, '#4a2c1a'); disc(g, -52 + i * 26, 15, 8, c); disc(g, -52 + i * 26, 15, 3, '#4a2c1a'); }); } },
+    g.strokeStyle = '#5a3825'; g.lineWidth = 9; g.beginPath(); g.moveTo(-84, 8); g.quadraticCurveTo(-106, -14, -102, -38); g.quadraticCurveTo(-97, -56, -84, -48); g.quadraticCurveTo(-76, -38, -88, -36); g.stroke();
+    shape(g, '#b5732f', 'M64 16Q86-4 80-34Q76-58 92-68Q104-74 114-66L132-58Q136-51 128-49L112-50Q104-48 103-38Q106-6 86 18Z');
+    shape(g, '#b5732f', 'M108-51L126-45Q129-40 122-39L106-42Z'); shape(g, '#fff6e6', 'M114-50L117-45L120-50ZM122-50L125-46L127-49Z');
+    shape(g, '#ffc22e', 'M94-67Q82-76 70-74Q80-66 88-60ZM81-46L66-50L79-34ZM82-30L68-30L82-16ZM81-12L66-8L74 6Z');
+    g.strokeStyle = '#ffc22e'; g.lineWidth = 3; g.beginPath(); g.moveTo(98, -34); g.quadraticCurveTo(98, -8, 84, 10); g.stroke();
+    disc(g, 106, -60, 4.6, '#fff6e6'); disc(g, 107.5, -60, 2.3, '#2b2350'); disc(g, 128, -55, 1.6, '#4a2c1a');
+    shape(g, '#8f5a38', HULL); shape(g, '#6d432a', 'M-78 26Q0 40 78 26Q66 40 52 42H-44Q-68 40-78 26Z');
+    g.strokeStyle = '#ffc22e'; g.lineWidth = 3; g.beginPath(); g.moveTo(-90, -4); g.quadraticCurveTo(-60, 14, 0, 14); g.quadraticCurveTo(60, 14, 92, -4); g.stroke();
+    oars(g, ph, '#ffc22e');
+    [['#2f7fb8', '#fff1d0'], ['#c4473c', '#ffc22e'], ['#fff1d0', '#2f8f6a'], ['#ffc22e', '#7b4fb0'], ['#2f8f9d', '#fff1d0']].forEach(([c, e], i) => { const x = -54 + i * 27; disc(g, x, 18, 11.5, '#4a2c1a'); disc(g, x, 18, 9.8, c); g.fillStyle = e; for (const a of [0, Math.PI]) { g.beginPath(); g.moveTo(x, 18); g.arc(x, 18, 9.8, a + i * .5, a + i * .5 + Math.PI / 2); g.fill(); } disc(g, x, 18, 3.4, '#4a2c1a'); disc(g, x, 18, 2, '#ffd98a'); }); } },
   dragon: { name: 'Dragon boat', trail: '#ff9a3c', draw(g, ph, t) {
     shape(g, '#1d8a6b', 'M-74 20Q-118 10-112-34L-126-40L-108-62L-94-38L-102-34Q-100 0-66 2Z');
     crew(g, ph, ['#e2395b', '#ffd23f', '#7d3fb0']);
@@ -436,15 +471,17 @@ function start(sim) {
   wakeAudio(); keepAwake(); if (p.kid) talk('Let’s fly!');
   row.sim = sim; row.meters = row.count = row.cals = 0; row.lastStroke = -1e9; held = false;
   if (sim) { row.strokes = simStrokes; row.dist = Math.floor(simDist); row.rate = 0; }
-  const dur = (p.kid ? p.kmin || 2 : p.min || 10) * 60;
-  run = { p, sim, dur, t: 0, x: 0, alt: 0, vy: 0, ph: 0, kick: 0, warm: p.base || sim ? null : [], warmT: 0, got: {}, n: 0, streak: 0, best: 0, fx: [], idle: 0, moved: 0, paused: false, over: false, shake: 0, cueAt: 0, log: [], logAt: 0, sum: 0, sumW: 0, cnt: 0, shownM: 0, ...course(p.level, p.kid, dur) };
+  const race = p.mode === 'ghost' ? raceLen(p) : 0, dur = race ? 3600 : (p.kid ? p.kmin || 2 : p.min || 10) * 60;
+  run = { p, sim, dur, t: 0, x: 0, alt: 0, vy: 0, ph: 0, kick: 0, warm: p.base || sim ? null : [], warmT: 0, got: {}, n: 0, streak: 0, best: 0, fx: [], idle: 0, moved: 0, paused: false, over: false, shake: 0, cueAt: 0, log: [], logAt: 0, sum: 0, sumW: 0, cnt: 0, shownM: 0, race, d: 0, s0: 0, m0: 0, trace: [0], ghost: race && !p.kid ? (p.ghosts || {})[race] : null, ...(race ? { path: () => .5, items: [], groups: [], blocks: [], rests: [] } : course(p.level, p.kid, dur)) };
   if (!p.base) { p.base = 24; run[sim ? 'simBase' : 'newBase'] = true; }
   row.onStroke = () => { if (run) { run.kick = 1; run.idle = 0; } };
   $('home').hidden = true; $('hud').hidden = false; $('cue').textContent = '';
-  document.querySelectorAll('#hud .adult').forEach(e => e.hidden = !!p.kid);
+  document.querySelectorAll('#hud .adult').forEach(e => e.hidden = !!p.kid && !race);
+  $('hud').classList.toggle('race', !!race); $('s-time').hidden = !!race && !!p.kid; $('l-time').textContent = race ? 'time' : 'left'; $('l-m').textContent = race ? 'to go' : 'meters'; $('l-n').textContent = race ? 'ahead' : 'collected';
+  if (race && !run.warm) pop(p.kid ? 'Race the ghost!' : run.ghost ? 'Race your best: ' + mmss(run.ghost.time) : 'First race: beat the pace boat', 3000);
 }
 function pause(title, text, lost) {
-  if (!run || run.over) return; run.paused = true; held = false;
+  if (!run || run.over) return; run.paused = true; if (run.going) run.stopped = true; held = false;
   $('pauseTitle').textContent = title; $('pauseText').textContent = text; $('resume').textContent = lost ? 'Reconnect' : 'Keep going'; $('resume').dataset.lost = lost ? 1 : ''; $('pauseSheet').hidden = false;
 }
 $('stop').onclick = () => pause('Paused', 'Take your time.');
@@ -479,9 +516,10 @@ function step(dt) {
   if (R.warm) { // first flight: learn a comfortable rate, counting only real rowing
     if (r) { R.warmT += dt; R.x += dt * W / 11; if (R.warmT > 6 && now - R.logAt > 900) { R.warm.push(row.rate); R.logAt = now; } }
     const left = Math.ceil(24 - R.warmT); cue(r ? (p.kid ? 'Row nice and easy! ' + left : 'Warm-up: find an easy rhythm. ' + left) : 'Pull to take off!', true);
-    if (R.warmT >= 24) { const s = R.warm.filter(Boolean).sort((a, b) => a - b); p.base = clamp(s[s.length >> 1] || 22, 12, 30); R.warm = null; R.newBase = false; store(); pop(p.kid ? 'Here we go!' : 'Your cruising speed: ' + Math.round(p.base), 2500); if (p.kid) talk('Here we go!'); }
+    if (R.warmT >= 24) { const s = R.warm.filter(Boolean).sort((a, b) => a - b); p.base = clamp(s[s.length >> 1] || 22, 12, 30); R.warm = null; R.newBase = false; store(); pop(p.kid ? 'Here we go!' : 'Your cruising speed: ' + Math.round(p.base), 2500); if (p.kid) talk('Here we go!'); if (R.race) { R.breather = 6; $('pop').classList.remove('on'); } }
     return hud(r);
   }
+  if (R.race) return raceStep(dt, r);
   const stall = R.idle > (R.t < 1 ? 0 : 3) && !resting;
   if (stall) { cue(R.t < 1 ? 'Pull to take off!' : 'Pull to keep flying!', true); return hud(r); } // clock waits
   R.t += dt; R.x += dt * W / 11; R.moved += dt; R.streakHold = Math.max(0, (R.streakHold || 0) - dt);
@@ -512,7 +550,36 @@ function step(dt) {
   if (R.t >= R.dur) finish();
   hud(r);
 }
-function hud(r) { const R = run; $('h-time').textContent = mmss(Math.max(0, R.dur - R.t)); $('h-rate').textContent = Math.round(r); $('h-m').textContent = Math.floor(R.shownM); $('h-n').textContent = R.n; }
+/* Ghost Race. The R26 counts distance in 10 m steps, so position comes from its speed and is kept within one step of its count. */
+const raceLen = p => p.kid ? p.krace || 100 : p.race || 500;
+const PACE = .102; // meters per stroke-rate unit per second, measured on the R26
+function ghostAt(R, t) {
+  if (R.p.kid) return Math.max(0, Math.min(R.d + 5 * Math.sin(t / 4) - 1.5 - 6 * R.d / R.race, R.race - 3)); // plays along, always just loses
+  if (R.ghost) { const q = R.ghost.trace, i = Math.floor(t); return i + 1 < q.length ? mix(q[i], q[i + 1], t - i) : R.race; }
+  return Math.min(R.race, t * R.p.base * PACE);
+}
+function raceStep(dt, r) {
+  const R = run, p = R.p;
+  if (R.breather > 0) { R.breather -= dt; R.s0 = row.count; cue('Rest your arms: ' + Math.ceil(Math.max(0, R.breather)), true); return hud(r); }
+  if (!R.going) {
+    if (row.count <= R.s0) { cue('Pull to start the race!', true); return hud(r); }
+    R.going = true; R.m0 = row.meters; tone(880, .4); if (p.kid) talk('Go, go, go!');
+  }
+  const v = !r ? 0 : row.pace > 30 && row.pace < 900 ? 500 / row.pace : r * PACE, m = row.meters - R.m0;
+  R.t += dt; R.d = Math.max(R.d, clamp(R.d + v * dt, m - 10, m + 10)); R.x += v * dt * W / 50;
+  if (r) { R.sum += r * dt; R.sumW += row.watts * dt; R.cnt += dt; }
+  R.g = ghostAt(R, R.t);
+  while (R.trace.length <= Math.floor(R.t)) { R.trace.push(+Math.min(R.d, R.race).toFixed(1)); R.log.push([Math.floor(R.t), r.toFixed(0), row.watts, R.d.toFixed(1), R.g.toFixed(1)].join(',')); }
+  const gap = R.d - R.g, left = R.race - R.d, faster = Math.min(36, Math.round(p.base * 1.12));
+  if (p.kid) cue(!r ? 'Pull, pull, pull!' : left < 25 ? 'Almost there!' : gap < 0 ? 'Catch the ghost!' : 'You’re in front!');
+  else if (!r) cue('Pull to keep racing!'); else if (left < 100) cue('Last ' + Math.max(0, Math.ceil(left / 10) * 10) + ' meters!');
+  else cue(gap < -2 ? 'Behind by ' + Math.round(-gap) + ' m. Try ' + faster : gap > 2 ? 'Ahead by ' + Math.round(gap) + ' m. Keep it there' : 'Neck and neck!');
+  if (R.d >= R.race) { R.done = true; R.won = p.kid || (R.ghost ? R.t < R.ghost.time : R.g < R.race); return finish(); }
+  if (R.idle > 25) pause('Still racing?', 'Take a break. A race with a pause won’t replace your best time.');
+  hud(r);
+}
+function raceHud(r) { const R = run, gap = Math.round(R.d - (R.g || 0)); $('h-time').textContent = mmss(R.t); $('h-rate').textContent = Math.round(r); $('h-m').textContent = Math.max(0, Math.ceil(R.race - R.d)); $('h-n').textContent = Math.abs(gap) + ' m'; $('l-n').textContent = gap < 0 ? 'behind' : 'ahead'; }
+function hud(r) { if (run.race) return raceHud(r); const R = run; $('h-time').textContent = mmss(Math.max(0, R.dur - R.t)); $('h-rate').textContent = Math.round(r); $('h-m').textContent = Math.floor(R.shownM); $('h-n').textContent = R.n; }
 
 function haul(el, kinds, counts, all) {
   el.textContent = '';
@@ -522,26 +589,35 @@ function finish() {
   const R = run; if (!R || R.over) return; const p = R.p; R.over = true; row.onStroke = null;
   const usedBase = p.base; if (R.newBase || R.simBase) p.base = null; // no real warm-up was finished
   try { wake && wake.release(); } catch (e) {}
-  const m = Math.round(row.meters);
+  const m = Math.round(row.meters), was = save.voyage; let record = false;
+  if (R.race && R.won) R.got = { ribbon: 1 };
   if (!R.sim) {
     p.album = p.album || {}; for (const k in R.got) p.album[k] = (p.album[k] || 0) + R.got[k];
     p.meters = (p.meters || 0) + m; save.voyage += m;
-    p.runs = [...(p.runs || []), { at: Date.now(), level: p.level, sec: Math.round(R.t), m, n: R.n }].slice(-60); store();
+    if (R.done && !p.kid && !R.stopped && (!R.ghost || R.t < R.ghost.time)) { record = true; p.ghosts = p.ghosts || {}; p.ghosts[R.race] = { time: +R.t.toFixed(1), trace: [...R.trace, R.race], at: Date.now() }; }
+    p.runs = [...(p.runs || []), { at: Date.now(), level: p.level, sec: Math.round(R.t), m, n: R.n, race: R.done ? R.race : 0 }].slice(-60); store();
   }
   [523, 659, 784, 1047].forEach((f, i) => tone(f, .35, 'triangle', .16, i * .12));
   $('doneTitle').textContent = p.kid ? 'You did it, ' + p.name + '!' : 'Nice flying, ' + p.name;
-  $('doneText').textContent = R.sim ? 'Practice flight: nothing was saved to the album or the family voyage.' : 'Added to the family voyage: ' + m + ' meters. Total so far: ' + save.voyage.toLocaleString() + '.';
-  if (p.kid) talk('You did it! You collected ' + R.n + ' treasures!');
-  const L = LEVELS[p.level]; haul($('haul'), [...L.items, L.rare], R.got);
+  $('doneText').textContent = R.sim ? 'Practice flight: nothing was saved to the album or the family voyage.' : 'The family voyage moved ' + num(m) + ' meters. ' + nextText() + '.';
+  const fresh = R.sim || save.all ? [] : PORTS.filter(q => q[0] > was && q[0] <= save.voyage && !save.had.includes(q[2]));
+  if (fresh.length) $('doneText').textContent = 'New on the voyage: ' + fresh.map(q => q[3]).join(' and ') + '! ' + $('doneText').textContent;
+  if (R.race) $('doneTitle').textContent = !R.done ? 'Race stopped early' : p.kid ? 'You beat the ghost, ' + p.name + '!' : R.won ? (R.ghost ? 'You beat your best!' : 'You beat the pace boat!') : R.ghost ? 'Your ghost won this one' : 'The pace boat won this one';
+  if (record && !R.won) $('doneText').textContent = 'This is your time to beat next race. ' + $('doneText').textContent;
+  if (R.done && R.stopped && !p.kid) $('doneText').textContent = 'This race had a pause, so it didn’t change your best time. ' + $('doneText').textContent;
+  if (p.kid) talk((R.race ? (R.done ? 'You beat the ghost! You won a ribbon!' : 'Good rowing!') : 'You did it! You collected ' + R.n + ' treasures!') + (fresh.length ? ' And you found ' + fresh[0][3] + '!' : ''));
+  const L = LEVELS[p.level]; haul($('haul'), R.race ? ['ribbon'] : [...L.items, L.rare], R.got);
   const total = R.items.filter(i => i.done || i.t <= R.t).length, avg = R.cnt ? R.sum / R.cnt : 0;
-  const facts = p.kid ? [[R.n, 'treasures']] : [[R.n + ' of ' + total, 'collected'], [R.best, 'best streak'], [m, 'meters'], [Math.round(avg), 'average strokes/min'], [Math.round(R.cnt ? R.sumW / R.cnt : 0), 'average watts'], [row.cals, 'calories (rower’s count)']];
+  const tm = x => Math.floor(x / 60) + ':' + (x % 60 < 10 ? '0' : '') + (Math.floor(x % 60 * 10) / 10).toFixed(1);
+  const facts = R.race ? (p.kid ? [[R.done ? R.race : Math.round(R.d), 'meters raced']] : [[tm(R.t), R.done ? 'for ' + R.race + ' m' : 'raced'], ...(R.done && R.ghost ? [[(R.t < R.ghost.time ? '−' : '+') + Math.abs(R.t - R.ghost.time).toFixed(1) + ' s', 'against your best']] : []), [Math.round(avg), 'average strokes/min'], [Math.round(R.cnt ? R.sumW / R.cnt : 0), 'average watts'], [row.cals, 'calories (rower’s count)']]) : p.kid ? [[R.n, 'treasures']] : [[R.n + ' of ' + total, 'collected'], [R.best, 'best streak'], [m, 'meters'], [Math.round(avg), 'average strokes/min'], [Math.round(R.cnt ? R.sumW / R.cnt : 0), 'average watts'], [row.cals, 'calories (rower’s count)']];
   $('facts').innerHTML = facts.map(([a, b]) => `<div><b>${a}</b>${b}</div>`).join('');
-  R.report = ['SKY OARS RUN v2', p.level + ' | ' + (p.kid ? 'kid' : p.effort || 'steady') + ' | base ' + usedBase + ' | ' + (R.sim ? 'practice' : 'rower') + ' | screen ' + W + 'x' + H, 'got ' + R.n + '/' + total + ' m ' + m + ' strokes ' + row.count, 'sec,rate,watts,height,target', ...R.log].join('\n');
+  R.report = ['SKY OARS RUN v2', p.level + ' | ' + (p.kid ? 'kid' : p.effort || 'steady') + ' | base ' + usedBase + ' | ' + (R.sim ? 'practice' : 'rower') + ' | screen ' + W + 'x' + H, 'got ' + R.n + '/' + total + ' m ' + m + ' strokes ' + row.count, R.race ? 'race ' + R.race + ' time ' + R.t.toFixed(1) + ' | sec,rate,watts,me,ghost' : 'sec,rate,watts,height,target', ...R.log].join('\n');
   $('logText').hidden = true; $('doneSheet').hidden = false;
 }
 $('copyLog').onclick = async () => { const t = $('logText'); t.value = run.report; try { await navigator.clipboard.writeText(t.value); $('copyLog').textContent = 'Copied'; } catch (e) { t.hidden = false; t.focus(); t.setSelectionRange(0, 1e6); $('copyLog').textContent = 'Select the text and copy'; } setTimeout(() => $('copyLog').textContent = 'Copy run details', 2500); };
 $('again').onclick = () => { $('doneSheet').hidden = true; $('hud').hidden = true; $('home').hidden = false; run = null; row.sim = false; row.strokes = row.dist = row.kcal = null; drawHome(); };
 
+const label = (s, x, y, z, g = ctx, c = '#fff') => { g.font = `800 ${z}px "Avenir Next",ui-rounded,system-ui,sans-serif`; g.textAlign = 'center'; g.lineJoin = 'round'; g.lineWidth = z * .28; g.strokeStyle = c === '#fff' ? '#2b2350' : '#fff'; g.strokeText(s, x, y); g.fillStyle = c; g.fillText(s, x, y); };
 function paint(t, dt) {
   const R = run, p = R.p, pps = W / 11, bw = boatW(), bx = W * (W > H ? .26 : .3), by = yOf(R.alt);
   ctx.save(); if (R.shake > 0 && !calm) { R.shake -= dt; ctx.translate(Math.sin(t * 60) * 6 * R.shake, 0); }
@@ -554,29 +630,79 @@ function paint(t, dt) {
     const s = clamp(Math.min(W, H) * .095, 38, 74) * (p.kid ? 1.35 : 1);
     for (const it of R.items) { const x = bx + (it.t - R.t) * pps; if (x > W + s) break; if (it.done === 1 || x < -s) continue; const y = yOf(it.a) - bw * .06 + (calm ? 0 : Math.sin(t * 3 + it.t) * 4), q = ITEMS[it.kind].rare ? s * 1.35 : s; if (ITEMS[it.kind].rare) disc(ctx, x, y, q * .62, '#fff8c988'); ctx.drawImage(sprite(it.kind), x - q / 2, y - q / 2, q, q); }
   }
-  if (R.alt > .05 && Math.random() < dt * 14) R.fx.push({ x: bx - bw * .45, y: by + bw * .1, vx: -pps * 1.2, vy: 8, l: .9, c: BOATS[p.boat].trail });
+  if (R.race && !R.warm) {
+    const ppm = W / 50, wy = H * .84;
+    for (let q = 50; q <= R.race; q += 50) { const x = bx + (q - R.d) * ppm; if (x < -80 || x > W + 80 || q === R.race) continue; shape(ctx, '#e2395b', `M${x - 12} ${wy + 14}L${x} ${wy - 22}L${x + 12} ${wy + 14}Z`); label('' + (R.race - q), x, wy - 32, 17); }
+    const fx = bx + bw * .4 + (R.race - R.d) * ppm; if (fx < W + 90) { const c = 13, top = H * .14; for (const side of [-1, 1]) { ctx.fillStyle = '#fff'; ctx.fillRect(fx + side * 34 - 4, top, 8, wy - top + 8); } for (let i = 0; i < 8; i++) for (let j = 0; j < 3; j++) { ctx.fillStyle = (i + j) % 2 ? '#2b2350' : '#fff'; ctx.fillRect(fx - 52 + i * c, top + j * c, c, c); } label('Finish', fx, top - 10, 22); }
+    const gx = bx + ((R.g || 0) - R.d) * ppm, gy = yOf(.47) + (calm ? 0 : Math.sin(t * 1.7) * 8), who = p.kid ? 'Ghost' : R.ghost ? 'Your best' : 'Pace boat';
+    if (gx > W - bw * .3) label(who + ' ▶', W - 60, gy, 18); else if (gx < -bw * .35) label('◀ ' + who, 62, gy, 18);
+    else { ctx.globalAlpha = .5; drawBoat(p.boat, gx, gy, bw * .92, (R.t || 0) * TAU * .42, t, 0); ctx.globalAlpha = 1; label(who, clamp(gx, 52, W - 52), gy + bw * .42, 18); }
+  }
+  if (R.alt > .05 && Math.random() < dt * 14) R.fx.push({ x: bx - bw * .45, y: by + bw * .1, vx: -pps * 1.2, vy: 8, l: .9, c: save.voyage >= 45000 ? ['#ff5f7d', '#ffb02e', '#ffe066', '#5fd08a', '#5aa9ff'][Math.floor(t * 6) % 5] : save.voyage >= 32000 ? '#ffd23f' : BOATS[p.boat].trail });
   for (const f of R.fx) { f.l -= dt; f.x += f.vx * dt; f.y += f.vy * dt; if (f.l > 0) { ctx.globalAlpha = clamp(f.l * 1.4, 0, 1); disc(ctx, f.x, f.y, 5, f.c); } } ctx.globalAlpha = 1; R.fx = R.fx.filter(f => f.l > 0);
   drawBoat(p.boat, bx, by + (calm ? 0 : Math.sin(t * 2.2) * 3), bw, R.ph, t, clamp(-R.vy * 1.1, -.24, .24));
   ctx.restore();
 }
 
+/* ---------- Voyage map ---------- */
+function drawMap() {
+  const c = $('map'), w = c.clientWidth || 340, wide = w > 620, h = wide ? w * .56 : w * 1.75, d = Math.min(2, devicePixelRatio || 1);
+  c.width = w * d; c.height = h * d; c.style.height = h + 'px'; const g = c.getContext('2d'); g.scale(d, d);
+  g.fillStyle = '#57bccb'; g.fillRect(0, 0, w, h);
+  const r = rnd(21); g.strokeStyle = '#ffffff70'; g.lineWidth = 2.5; g.lineCap = 'round'; for (let i = 0; i < 46; i++) { const x = r() * w, y = r() * h; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 7, y - 5, x + 14, y); g.quadraticCurveTo(x + 21, y - 5, x + 28, y); g.stroke(); }
+  const N = PORTS.length, at = u => { // u runs 0..N-1 along the route
+    if (wide) return [w * (.09 + .82 * u / (N - 1)), h * (.5 - .24 * Math.cos(u * Math.PI))];
+    return [w * (.5 - .27 * Math.cos(u * Math.PI)), h * (.925 - .84 * u / (N - 1))]; };
+  const inLap = save.voyage < LAP ? save.voyage : save.voyage % LAP; let k = 0; while (k < N - 2 && inLap >= PORTS[k + 1][0]) k++;
+  const u = k + clamp((inLap - PORTS[k][0]) / (PORTS[k + 1][0] - PORTS[k][0]), 0, 1);
+  const line = (to, col, lw, dash) => { g.strokeStyle = col; g.lineWidth = lw; g.setLineDash(dash); g.beginPath(); for (let i = 0; i <= to * 24; i++) g.lineTo(...at(i / 24)); g.lineTo(...at(to)); g.stroke(); g.setLineDash([]); };
+  line(N - 1, '#ffffff', 5, [3, 12]); if (u > 0) line(u, '#ffd23f', 7, []);
+  const z = wide ? w * .042 : w * .094;
+  PORTS.forEach((q, i) => {
+    const [x, y] = at(i), got = q[0] <= save.voyage || (q[1] !== 'trail' && isOpen(q[2])), blob = (rx, ry, col) => { g.fillStyle = col; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, TAU); g.fill(); };
+    blob(z * 1.45, z * 1.05, '#f4dfa6'); blob(z * 1.2, z * .82, got ? '#7ccf7e' : '#b9c7bd');
+    g.save(); if (!got) g.globalAlpha = .3;
+    if (q[1] === 'boat') { g.translate(x, y - z * .15); g.scale(z / 78, z / 78); BOATS[q[2]].draw(g, .6, .3); }
+    else { const id = q[1] === 'level' ? LEVELS[q[2]].rare : q[1] === 'home' ? 'heart' : q[2] === 'gold' ? 'goldcoin' : 'rainbow'; g.drawImage(sprite(id), x - z * .95, y - z * 1.1, z * 1.9, z * 1.9); }
+    g.restore();
+    if (!got) { shape(g, '#2b2350', `M${x - z * .3} ${y - z * .15}h${z * .6}v${z * .5}h${-z * .6}Z`); g.strokeStyle = '#2b2350'; g.lineWidth = z * .12; g.beginPath(); g.arc(x, y - z * .15, z * .2, Math.PI, 0); g.stroke(); }
+    label(q[3], x, y + z * 1.05 + 13, wide ? 15 : 14, g, '#2b2350'); if (q[0]) label(num(q[0]) + ' m', x, y + z * 1.05 + 30, 13, g, '#2b2350');
+  });
+  const p = me(), [sx, sy] = at(u); g.save(); g.translate(sx, sy - z * .95); g.scale(z / 112, z / 112); disc(g, 0, -10, 112, '#ffffffd9'); BOATS[p ? p.boat : 'viking'].draw(g, .6, .3); g.restore();
+  return sy;
+}
+function showMap() {
+  $('mapSheet').hidden = false; const laps = Math.floor(save.voyage / LAP);
+  $('mapText').textContent = num(save.voyage) + ' meters rowed together. ' + nextText() + '.' + (laps ? ' Full voyages finished: ' + laps + '.' : '');
+  $('mapWho').textContent = save.players.filter(q => q.meters).map(q => q.name + ' ' + num(q.meters) + ' m').join(' · ') || 'Every meter on the rower moves the boat. Practice flights don’t count.';
+  $('unlockAll').textContent = save.all ? 'Go back to unlocking by rowing' : 'Grown-ups: open every place and boat now'; const y = drawMap(); $('mapSheet').scrollTop = Math.max(0, $('map').offsetTop + y - innerHeight * .55);
+}
+$('mapBtn').onclick = showMap; $('closeMap').onclick = () => { $('mapSheet').hidden = true; drawHome(); };
+$('unlockAll').onclick = () => { save.all = !save.all; if (!save.all) for (const q of save.players) { if (!isOpen(q.boat)) q.boat = q.kid ? 'unicorn' : 'viking'; if (!isOpen(q.level)) q.level = q.kid ? 'kingdom' : 'orchard'; } store(); showMap(); };
+addEventListener('resize', () => { if (!$('mapSheet').hidden) drawMap(); });
+
 /* ---------- Home ---------- */
 function choices(el, list, cur, pick) { el.textContent = ''; for (const [v, l] of list) { const b = document.createElement('button'); b.type = 'button'; b.textContent = l; b.setAttribute('aria-pressed', v === cur); b.onclick = () => pick(v); el.append(b); } }
-function pics(el, list, cur, art, pick) { el.textContent = ''; for (const id in list) { const b = document.createElement('button'), c = document.createElement('canvas'); c.width = 300; c.height = el.id === 'boats' ? 210 : 170; art(c.getContext('2d'), id, c); b.setAttribute('aria-pressed', id === cur); b.append(c, list[id].name); b.onclick = () => pick(id); el.append(b); } }
+function pics(el, list, cur, art, pick) { el.textContent = ''; for (const id in list) { const b = document.createElement('button'), c = document.createElement('canvas'); c.width = 300; c.height = el.id === 'boats' ? 210 : 170; art(c.getContext('2d'), id, c); b.setAttribute('aria-pressed', id === cur); const ok = isOpen(id); if (!ok) b.className = 'lock'; b.append(c, ok ? list[id].name : 'Opens at ' + num(portOf(id)[0]) + ' m'); b.setAttribute('aria-label', list[id].name + (ok ? '' : ', locked')); b.onclick = () => ok ? pick(id) : showMap(); el.append(b); } }
 let adding = false, sure = false;
 function drawHome() {
   const p = me(); if (!p && !adding) adding = true;
   const set = (k, v) => { p[k] = v; store(); drawHome(); };
   choices($('players'), [...save.players.map(q => [q.id, q.name]), ['+', '+ Add']], save.cur, v => { if (v === '+') { adding = true; } else { save.cur = v; adding = false; store(); } sure = false; drawHome(); });
   $('add').hidden = !adding; $('cancelAdd').hidden = !p; $('setup').hidden = adding || !p; if (adding || !p) return;
-  pics($('boats'), BOATS, p.boat, (g, id) => { g.translate(148, 128); g.scale(1.12, 1.12); BOATS[id].draw(g, .6, .3); }, v => set('boat', v));
+  pics($('boats'), BOATS, p.boat, (g, id) => { g.fillStyle = '#a9dcea'; g.fillRect(0, 0, 300, 210); g.translate(146, 139); BOATS[id].draw(g, .6, .3); }, v => set('boat', v));
   pics($('levels'), LEVELS, p.level, (g, id, c) => { const L = LEVELS[id], s = g.createLinearGradient(0, 0, 0, 170); L.sky.forEach((q, i) => s.addColorStop(i / 2, q)); g.fillStyle = s; g.fillRect(0, 0, 300, 170); [...L.items.slice(0, 5), L.rare].forEach((k, i) => g.drawImage(sprite(k), 14 + (i % 3) * 94, 6 + Math.floor(i / 3) * 78, 78, 78)); }, v => set('level', v));
-  if (p.kid) choices($('mins'), [2, 3, 5].map(m => [m, m + ' min']), p.kmin || 2, v => set('kmin', v)); else choices($('mins'), [5, 10, 15, 20, 30].map(m => [m, m + ' min']), p.min || 10, v => set('min', v));
-  $('effortBox').hidden = !!p.kid; choices($('efforts'), [['easy', 'Easy'], ['steady', 'Steady'], ['push', 'Push me']], p.effort || 'steady', v => set('effort', v));
-  $('main').textContent = row.on ? 'Fly!' : 'Connect rower'; $('showAll').hidden = row.on; $('redo').hidden = !p.base;
+  const ghost = p.mode === 'ghost', nx = nextPort(), pv = nx ? PORTS[PORTS.indexOf(nx) - 1][0] : 0;
+  $('mapBtn').innerHTML = `Family voyage map<span>${num(save.voyage)} m so far. ${nextText()}</span><span class="bar"><i style="width:${nx ? clamp((save.voyage - pv) / (nx[0] - pv) * 100, 2, 100) : 100}%"></i></span>`;
+  choices($('modes'), [['sky', 'Sky Run'], ['ghost', 'Ghost Race']], ghost ? 'ghost' : 'sky', v => set('mode', v));
+  $('lenTitle').textContent = ghost ? 'How far?' : 'How long?'; const gb = ghost && !p.kid && (p.ghosts || {})[raceLen(p)];
+  $('bestLine').textContent = !ghost ? '' : p.kid ? 'A friendly ghost flies along and never wins.' : gb ? 'Your best: ' + mmss(gb.time) : 'No time yet, so you’ll race a pace boat at your cruising speed.';
+  if (ghost) choices($('mins'), (p.kid ? [100, 200, 300] : [500, 1000, 2000]).map(m => [m, num(m) + ' m']), raceLen(p), v => set(p.kid ? 'krace' : 'race', v));
+  else if (p.kid) choices($('mins'), [2, 3, 5].map(m => [m, m + ' min']), p.kmin || 2, v => set('kmin', v)); else choices($('mins'), [5, 10, 15, 20, 30].map(m => [m, m + ' min']), p.min || 10, v => set('min', v));
+  $('effortBox').hidden = !!p.kid || ghost; choices($('efforts'), [['easy', 'Easy'], ['steady', 'Steady'], ['push', 'Push me']], p.effort || 'steady', v => set('effort', v));
+  $('main').textContent = row.on ? (ghost ? 'Race!' : 'Fly!') : 'Connect rower'; $('showAll').hidden = row.on; $('redo').hidden = !p.base;
   if (row.on) $('net').textContent = 'Rower connected.' + (p.base ? '' : ' Your first flight starts with a short warm-up.');
   $('remove').textContent = sure ? 'Tap again to delete ' + p.name + '’s album' : 'Remove player';
-  $('voy').textContent = 'Family voyage so far: ' + save.voyage.toLocaleString() + ' meters';
 }
 $('add').onsubmit = e => { e.preventDefault(); const name = $('pname').value.trim(); if (!name) { $('pname').focus(); return; } const kid = $('pkid').checked; const p = { id: 'p' + Date.now(), name, kid, base: null, boat: kid ? 'unicorn' : 'viking', level: kid ? 'kingdom' : 'orchard', album: {}, meters: 0, runs: [] }; save.players.push(p); save.cur = p.id; adding = false; $('pname').value = ''; $('pkid').checked = false; $('pname').blur(); store(); drawHome(); };
 $('cancelAdd').onclick = () => { adding = false; drawHome(); };
@@ -585,7 +711,7 @@ $('showAll').onclick = () => connect(true);
 $('practice').onclick = () => { start(true); pop('Hold the screen to row faster', 4000); };
 $('redo').onclick = () => { me().base = null; store(); drawHome(); };
 $('remove').onclick = () => { if (!sure) { sure = true; return drawHome(); } sure = false; save.players = save.players.filter(q => q.id !== save.cur); save.cur = save.players[0] ? save.players[0].id : null; store(); drawHome(); };
-$('showAlbum').onclick = () => { const p = me(); $('albumTitle').textContent = p.name + '’s album'; $('albumBody').textContent = ''; for (const id in LEVELS) { const h = document.createElement('h3'), d = document.createElement('div'); h.textContent = LEVELS[id].name; d.className = 'haul'; haul(d, [...LEVELS[id].items, LEVELS[id].rare], p.album || {}, true); $('albumBody').append(h, d); } $('albumSheet').hidden = false; };
+$('showAlbum').onclick = () => { const p = me(); $('albumTitle').textContent = p.name + '’s album'; $('albumBody').textContent = ''; for (const id in LEVELS) { const h = document.createElement('h3'), d = document.createElement('div'); h.textContent = LEVELS[id].name; d.className = 'haul'; haul(d, [...LEVELS[id].items, LEVELS[id].rare], p.album || {}, true); $('albumBody').append(h, d); } { const h = document.createElement('h3'), d = document.createElement('div'); h.textContent = 'Ghost Race'; d.className = 'haul'; haul(d, ['ribbon'], p.album || {}, true); $('albumBody').append(h, d); } $('albumSheet').hidden = false; };
 $('closeAlbum').onclick = () => { $('albumSheet').hidden = true; };
 $('sound').textContent = 'Sound: ' + (save.sound ? 'on' : 'off');
 

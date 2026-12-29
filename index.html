@@ -22,7 +22,7 @@ button:disabled{opacity:.45}
 .panel h3{font-size:20px;margin:16px 0 8px}
 .panel>h3:first-child{margin-top:0}
 .row{display:flex;flex-wrap:wrap;gap:8px}
-.row button[aria-pressed=true]{border-color:var(--go);background:#fff3c9}
+.row button[aria-pressed=true],.pics button[aria-pressed=true]{border-color:var(--go);background:#fff3c9}
 .pics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .pics.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .pics button{padding:6px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:15px}
@@ -52,6 +52,7 @@ label.kid input{width:26px;height:26px;accent-color:var(--go)}
 .haul .no canvas{filter:grayscale(1);opacity:.22}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:10px 0 14px}
 .facts b{display:block;font-size:28px;line-height:1.1}
+@media(max-width:370px){#hud .stat{padding:5px 7px}#hud .stat b{font-size:20px}#hud .stat span{font-size:12px}#hud .top{left:6px;right:6px;gap:4px}#hud button{padding:8px 11px}#hud .m{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -91,7 +92,7 @@ label.kid input{width:26px;height:26px;accent-color:var(--go)}
   <div class="top">
     <div class="stat"><b id="h-time">0:00</b><span>left</span></div>
     <div class="stat"><b id="h-rate">0</b><span id="h-rl">strokes/min</span></div>
-    <div class="stat adult"><b id="h-m">0</b><span>meters</span></div>
+    <div class="stat adult m"><b id="h-m">0</b><span>meters</span></div>
     <div class="sp"></div>
     <div class="stat"><b id="h-n">0</b><span>collected</span></div>
     <button id="stop" aria-label="Pause">❚❚</button>
@@ -228,6 +229,13 @@ const shape = (g, c, d) => { g.fillStyle = c; g.fill(new Path2D(d)); };
 const leaf = (g, x, y, a) => { g.save(); g.translate(x, y); g.rotate(a); shape(g, '#3f9b45', 'M0 0Q.25-.3.6 0Q.25.25 0 0Z'); g.restore(); };
 function apple(g, a, b) { shape(g, a, 'M0-.42C.35-.75.9-.5.85.08C.8.6.42.95 0 .78C-.42.95-.8.6-.85.08C-.9-.5-.35-.75 0-.42Z'); shape(g, b, 'M-.6-.2Q-.5-.45-.28-.42Q-.5-.2-.48.1Q-.65 0-.6-.2Z'); shape(g, '#6b4226', 'M-.06-.4Q-.06-.7.08-.92L.18-.86Q.06-.65.07-.4Z'); leaf(g, .1, -.68, -.3); }
 function star(g, c, n = 5, r = .9, q = .45) { g.fillStyle = c; g.beginPath(); for (let i = 0; i < n * 2; i++) { const a = -Math.PI / 2 + i * Math.PI / n, s = i % 2 ? q : r; g.lineTo(Math.cos(a) * s, Math.sin(a) * s); } g.closePath(); g.lineJoin = 'round'; g.lineWidth = .16; g.strokeStyle = c; g.stroke(); g.fill(); }
+const CUTS = [['M-.5-.6H.5L.88-.15L0 .85L-.88-.15Z', 'M-.5-.6L-.25-.15H-.88ZM0-.6L.25-.15H-.25Z', 'M.25-.15H.88L0 .85Z'],
+  ['M0-.88L.72-.3V.35L0 .9L-.72.35V-.3Z', 'M0-.88L0-.4L-.4-.12L-.72-.3Z', 'M.72.35L0 .9V.42L.4.18Z'],
+  ['M-.4-.85H.4L.72-.5V.5L.4.85H-.4L-.72.5V-.5Z', 'M-.4-.85L-.3-.5V.4L-.72.5V-.5Z', 'M.4.85L.3.5V-.4L.72-.5V.5Z'],
+  ['M0-.95L.48-.4L.62.4L0 .95L-.62.4L-.48-.4Z', 'M0-.95L-.12-.2L-.2.5L-.62.4L-.48-.4Z', 'M0 .95L.18.3L.62.4Z']];
+const jewel = (one, many, name, c, k) => ({ one, many, name, draw(g) { CUTS[k].forEach((d, i) => shape(g, c[i], d)); } });
+const coin = (one, many, name, a, b, c) => ({ one, many, name, draw(g) { disc(g, 0, 0, .86, b); disc(g, 0, 0, .7, a); g.save(); g.scale(.45, .45); star(g, b); g.restore(); disc(g, -.42, -.42, .1, c); } });
+const egg = (one, many, name, a, b) => ({ one, many, name, draw(g) { shape(g, a, 'M0-.92C.46-.92.74-.2.74.22A.74.68 0 0 1-.74.22C-.74-.2-.46-.92 0-.92Z'); for (const [x, y, q] of [[-.3, -.25, .15], [.25, -.45, .12], [.3, .15, .18], [-.2, .3, .13], [.05, .62, .12]]) disc(g, x, y, q, b); } });
 const ITEMS = {
   strawberry: { one: 'red strawberry', many: 'red strawberries', name: 'Strawberries', draw(g) { shape(g, '#e52b45', 'M0 .92C-.5.6-.85.1-.7-.3C-.55-.62-.2-.55 0-.45C.2-.55.55-.62.7-.3C.85.1.5.6 0 .92Z'); g.fillStyle = '#ffe08a'; for (const [x, y] of [[-.35, -.1], [0, -.15], [.35, -.1], [-.2, .2], [.2, .2], [0, .5]]) { g.beginPath(); g.ellipse(x, y, .05, .09, 0, 0, TAU); g.fill(); } shape(g, '#3f9b45', 'M0-.35L-.6-.45L-.25-.6L-.3-.9L0-.68L.3-.9L.25-.6L.6-.45Z'); } },
   apple: { one: 'green apple', many: 'green apples', name: 'Apples', draw(g) { apple(g, '#7cc142', '#c4ea8f'); } },
@@ -240,6 +248,30 @@ const ITEMS = {
   crown: { one: 'golden crown', many: 'golden crowns', name: 'Crowns', draw(g) { shape(g, '#ffc22e', 'M-.8.6L-.9-.4L-.42.05L0-.7L.42.05L.9-.4L.8.6Z'); shape(g, '#e79a12', 'M-.8.6L-.83.32L.83.32L.8.6Z'); disc(g, 0, -.68, .13, '#ff5f9e'); disc(g, -.87, -.4, .11, '#2fb7c4'); disc(g, .87, -.4, .11, '#2fb7c4'); disc(g, 0, .12, .14, '#e2395b'); } },
   moon: { one: 'blue moon', many: 'blue moons', name: 'Moons', draw(g) { shape(g, '#5aa9ff', 'M.35-.85A.9.9 0 1 0 .85.45A.75.75 0 0 1 .35-.85Z'); disc(g, -.3, .25, .1, '#a9d3ff'); disc(g, -.45, -.15, .07, '#a9d3ff'); } },
   gem: { one: 'green gem', many: 'green gems', name: 'Gems', draw(g) { shape(g, '#1fb98a', 'M-.5-.6L.5-.6L.88-.15L0 .85L-.88-.15Z'); shape(g, '#7ff0cb', 'M-.5-.6L-.25-.15L-.88-.15ZM.0-.6L.25-.15L-.25-.15Z'); shape(g, '#128a66', 'M.25-.15L.88-.15L0 .85Z'); } },
+  carrot: { one: 'orange carrot', many: 'orange carrots', name: 'Carrots', draw(g) { shape(g, '#3f9b45', 'M0-.4L-.45-.85L-.12-.75L0-.98L.14-.75L.45-.85Z'); shape(g, '#ff8a2b', 'M-.4-.35Q0-.6.4-.35Q.35.4 0 .95Q-.35.4-.4-.35Z'); g.strokeStyle = '#d9671a'; g.lineWidth = .07; for (const [a, y] of [[-.3, -.1], [.02, .2], [-.18, .45]]) { g.beginPath(); g.moveTo(a, y); g.lineTo(a + .24, y + .02); g.stroke(); } } },
+  tomato: { one: 'red tomato', many: 'red tomatoes', name: 'Tomatoes', draw(g) { g.fillStyle = '#e63a35'; g.beginPath(); g.ellipse(0, .1, .86, .74, 0, 0, TAU); g.fill(); disc(g, -.35, -.12, .14, '#ff9d92'); shape(g, '#3f9b45', 'M0-.42L-.5-.62L-.18-.72L-.05-.95L.08-.95L.18-.72L.5-.62Z'); } },
+  corn: { one: 'yellow corn', many: 'yellow corns', name: 'Corn', draw(g) { g.fillStyle = '#ffd531'; g.beginPath(); g.ellipse(0, -.12, .42, .8, 0, 0, TAU); g.fill(); for (let y = -.7; y < .5; y += .22) for (const x of [-.2, 0, .2]) disc(g, x, y, .075, '#e9a81c'); shape(g, '#58a548', 'M0 .95Q-.85.5-.62-.35Q-.2.1 0 .55Q.2.1.62-.35Q.85.5 0 .95Z'); } },
+  broccoli: { one: 'green broccoli', many: 'green broccolis', name: 'Broccoli', draw(g) { shape(g, '#a5d06c', 'M-.25 0H.25L.2.85Q0 .95-.2.85Z'); for (const [x, y, q] of [[-.5, -.05, .34], [.5, -.05, .34], [-.25, -.45, .38], [.28, -.45, .38], [0, -.05, .36]]) disc(g, x, y, q, '#2f8a43'); for (const [x, y] of [[-.4, -.3], [.1, -.55], [.45, -.2], [-.05, -.1]]) disc(g, x, y, .09, '#6fc06b'); } },
+  eggplant: { one: 'purple eggplant', many: 'purple eggplants', name: 'Eggplants', draw(g) { shape(g, '#6a358f', 'M-.05-.5C.5-.55.85.05.65.5C.45.98-.45 1-.65.5C-.82.05-.5-.48-.05-.5Z'); shape(g, '#b48ad6', 'M-.45.15Q-.42-.1-.25-.2Q-.33.1-.3.4Q-.45.35-.45.15Z'); shape(g, '#3f9b45', 'M-.42-.28L-.3-.6L-.05-.62L0-.95L.16-.95L.12-.6L.35-.55L.42-.2L.12-.38L-.05-.2L-.18-.4Z'); } },
+  pumpkin: { rare: 1, one: 'giant pumpkin', many: 'giant pumpkins', name: 'Giant pumpkins', draw(g) { for (const [x, q, c] of [[-.5, .4, '#e87a1b'], [.5, .4, '#e87a1b'], [-.25, .42, '#ff9420'], [.25, .42, '#ff9420'], [0, .36, '#ffae4a']]) { g.fillStyle = c; g.beginPath(); g.ellipse(x, .15, q, .66, 0, 0, TAU); g.fill(); } shape(g, '#58803a', 'M-.08-.42Q-.1-.8.12-.92L.24-.8Q.08-.7.1-.42Z'); leaf(g, .1, -.55, .1); } },
+  ruby: jewel('red ruby', 'red rubies', 'Rubies', ['#e0304e', '#ff8b9b', '#a81936'], 0),
+  sapphire: jewel('blue sapphire', 'blue sapphires', 'Sapphires', ['#2f74e0', '#9cc6ff', '#1c4ba6'], 1),
+  emerald: jewel('green emerald', 'green emeralds', 'Emeralds', ['#1fae6d', '#8cf0bd', '#0f7a49'], 2),
+  amethyst: jewel('purple amethyst', 'purple amethysts', 'Amethysts', ['#8e4fd0', '#d9b4ff', '#5f2c9b'], 3),
+  topaz: jewel('orange topaz', 'orange topazes', 'Topazes', ['#ff9a1f', '#ffdb95', '#cc6d06'], 1),
+  diamond: { rare: 1, ...jewel('sparkling diamond', 'sparkling diamonds', 'Diamonds', ['#a9ecff', '#ffffff', '#5fc3e6'], 0) },
+  goldcoin: coin('gold coin', 'gold coins', 'Gold coins', '#ffc22e', '#e29a10', '#fff0b0'),
+  silvercoin: coin('silver coin', 'silver coins', 'Silver coins', '#cfd8e3', '#93a3b5', '#ffffff'),
+  shield: { one: 'round shield', many: 'round shields', name: 'Shields', draw(g) { disc(g, 0, 0, .88, '#6d432a'); for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#fff6e6' : '#2f7fb8'; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, .74, i * TAU / 8, (i + 1) * TAU / 8); g.fill(); } disc(g, 0, 0, .24, '#6d432a'); disc(g, 0, 0, .17, '#ffc22e'); } },
+  helmet: { one: 'Viking helmet', many: 'Viking helmets', name: 'Helmets', draw(g) { shape(g, '#fff1d6', 'M-.55.1Q-1-.1-.95-.75Q-.7-.35-.42-.3ZM.55.1Q1-.1.95-.75Q.7-.35.42-.3Z'); shape(g, '#93a3b5', 'M-.66.35Q-.68-.62 0-.66Q.68-.62.66.35Z'); shape(g, '#ffc22e', 'M-.74.25H.74V.52H-.74ZM-.09-.66H.09V.3H-.09Z'); shape(g, '#93a3b5', 'M-.1.5H.1L.06.85H-.06Z'); } },
+  horn: { one: 'golden horn', many: 'golden horns', name: 'Horns', draw(g) { shape(g, '#c98a45', 'M-.7-.7Q-.55.85.88.62Q.2.35.15-.55Z'); shape(g, '#ffc22e', 'M-.8-.82L.26-.62L.2-.36L-.76-.52ZM.88.62L.52.72L.46.44Z'); } },
+  chest: { rare: 1, one: 'treasure chest', many: 'treasure chests', name: 'Treasure chests', draw(g) { for (const [x, y] of [[-.4, -.35], [0, -.45], [.4, -.35]]) disc(g, x, y, .24, '#ffd23f'); shape(g, '#a3632f', 'M-.88-.15H.88V.75H-.88Z'); shape(g, '#7c4520', 'M-.88-.2Q-.9-.95 0-.95Q.9-.95.88-.2L.7-.3Q.6-.66 0-.68Q-.6-.66-.7-.3Z'); shape(g, '#ffc22e', 'M-.88-.18H.88V.02H-.88ZM-.62-.18H-.44V.75H-.62ZM.44-.18H.62V.75H.44Z'); disc(g, 0, .14, .18, '#ffc22e'); disc(g, 0, .14, .07, '#4a2c1a'); } },
+  redegg: egg('red dragon egg', 'red dragon eggs', 'Red eggs', '#e0304e', '#ff9d92'),
+  blueegg: egg('blue dragon egg', 'blue dragon eggs', 'Blue eggs', '#2f86d8', '#a9d9ff'),
+  greenegg: egg('green dragon egg', 'green dragon eggs', 'Green eggs', '#35a853', '#b6ecab'),
+  purpleegg: egg('purple dragon egg', 'purple dragon eggs', 'Purple eggs', '#8a48c6', '#dcbcff'),
+  flame: { one: 'orange flame', many: 'orange flames', name: 'Flames', draw(g) { shape(g, '#ff6a24', 'M.05-.95C.1-.5.75-.2.7.35C.66.75.35.92 0 .92C-.4.92-.7.7-.7.3C-.7 0-.5-.15-.42-.42C-.25-.3-.2-.2-.18-.05C0-.3.08-.6.05-.95Z'); shape(g, '#ffd23f', 'M.05-.15C.1.1.38.2.36.48C.34.72.18.82 0 .82C-.2.82-.36.7-.36.48C-.36.3-.2.25-.18.1C-.08.15-.05.2-.03.28C.05.15.07 0 .05-.15Z'); } },
+  goldegg: { rare: 1, ...egg('golden dragon egg', 'golden dragon eggs', 'Golden eggs', '#ffbf1f', '#fff2b0') },
   rainbow: { rare: 1, one: 'rainbow', many: 'rainbows', name: 'Rainbows', draw(g) { ['#e5394f', '#ff9420', '#ffd531', '#43b655', '#3b8fe8'].forEach((c, i) => { g.strokeStyle = c; g.lineWidth = .16; g.beginPath(); g.arc(0, .4, .85 - i * .14, Math.PI, 0); g.stroke(); }); for (const x of [-.6, .6]) { disc(g, x - .14, .45, .2, '#fff'); disc(g, x + .14, .45, .2, '#fff'); disc(g, x, .32, .2, '#fff'); } } }
 };
 const spr = {};
@@ -294,6 +326,27 @@ const BOATS = {
     oars(g, ph, '#ffc22e'); wing(g, t, '#ffffff', '#ffe1ef'); } }
 };
 
+BOATS.princess = { name: 'Princess barge', trail: '#ffe27a', draw(g, ph, t) {
+  g.fillStyle = '#ffc22e'; g.fillRect(-56, -62, 5, 74); g.fillRect(44, -62, 5, 74);
+  const w = Math.sin(t * 3) * 4; shape(g, '#e2598f', `M-4-94V-118Q8-${124 + w} 22-${114 - w}L14-106L22-98Q8-102-1-98V-94Z`);
+  shape(g, '#8f7be0', 'M-68-58Q-30-66-4-96Q22-66 60-58Z'); shape(g, '#b9a9f5', 'M-22-62Q-10-74-4-96Q2-74 14-62Z');
+  for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#fff' : '#ffc22e'; g.beginPath(); g.arc(-60 + i * 16, -58, 8, 0, Math.PI); g.fill(); }
+  crew(g, ph, ['#e2598f', '#35a7b0', '#8f7be0']);
+  const lean = Math.sin(ph) * .22; for (let i = 0; i < 3; i++) { g.save(); g.translate(-34 + i * 32, 14); g.rotate(lean); shape(g, '#ffd23f', 'M-8-41L-10-51L-4-46L0-54L4-46L10-51L8-41Z'); g.restore(); }
+  shape(g, '#fff', 'M66 10Q92-6 80-30Q74-52 92-54Q106-54 106-42Q96-46 93-38Q108-8 86 14Z'); shape(g, '#ff9420', 'M103-48L119-42L104-39Z'); disc(g, 96, -46, 2.4, '#2b2350');
+  shape(g, '#b9a9f5', HULL); shape(g, '#ffc22e', 'M-92-8Q-60 12 0 12Q60 12 94-8Q93-2 91 4Q50 19 0 19Q-50 19-90 4Z');
+  for (const x of [-46, -8, 30]) { g.save(); g.translate(x, 30); g.scale(7, 7); ITEMS.heart.draw(g); g.restore(); }
+  oars(g, ph, '#ffc22e'); } };
+BOATS.canoe = { name: 'Canoe', trail: '#ffffff', draw(g, ph) {
+  crew(g, ph, ['#2f8f9d', '#ffb02e', '#4ea653']);
+  shape(g, '#c8402f', 'M-98-20Q-104 40-44 42H44Q104 40 98-20Q84 10 50 12H-50Q-84 10-98-20Z'); shape(g, '#f3d9a8', 'M-98-20Q-84 10-50 12H50Q84 10 98-20L98-12Q86 17 50 19H-50Q-86 17-98-12Z');
+  g.strokeStyle = '#f3d9a8'; g.lineWidth = 3; g.beginPath(); for (let i = 0; i < 9; i++) g.lineTo(-56 + i * 14, i % 2 ? 26 : 34); g.stroke();
+  oars(g, ph, '#f3d9a8'); } };
+BOATS.shell = { name: 'Racing shell', trail: '#bdefff', draw(g, ph) {
+  g.save(); g.translate(0, 4); crew(g, ph, ['#e2395b', '#e2395b', '#e2395b']); g.restore();
+  shape(g, '#fff', 'M-112 15Q-60 11 0 11Q60 11 118 13Q70 35 0 35Q-70 35-112 15Z'); shape(g, '#1f6fd0', 'M-104 19Q-50 25 0 25Q60 25 108 18Q66 35 0 35Q-66 35-104 19Z'); disc(g, 117, 13, 4, '#e2395b');
+  oars(g, ph, '#1f6fd0'); } };
+
 /* ---------- Places: far layers are painted once, then scrolled ---------- */
 const rnd = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
 const puff = (g, x, y, r, c) => { for (const [a, b, q] of [[-1, .15, .6], [-.4, -.25, .75], [.35, -.15, .7], [1, .2, .55], [0, .25, .7]]) disc(g, x + a * r, y + b * r, q * r, c); };
@@ -308,6 +361,24 @@ const LEVELS = {
     mid(g, w, h) { for (const [f, s] of [[.16, 1], [.58, .8], [.88, 1.1]]) { const x = f * w, u = h * .05 * s, y = h * .77; for (const [dx, hh] of [[-1.5, 2.6], [0, 4], [1.5, 2.6]]) { g.fillStyle = '#fffafc'; g.fillRect(x + dx * u - u * .5, y - hh * u, u, hh * u + u); shape(g, dx ? '#e2598f' : '#7b62c9', `M${x + dx * u - u * .75} ${y - hh * u}L${x + dx * u} ${y - hh * u - u * 1.5}L${x + dx * u + u * .75} ${y - hh * u}Z`); disc(g, x + dx * u, y - hh * u + u * .7, u * .17, '#7b62c9'); } g.fillStyle = '#fff0f6'; g.fillRect(x - u * 1.5, y - u * 1.4, u * 3, u * 2.4); disc(g, x, y + u * .3, u * .45, '#e2598f'); } ridge(g, w, h, h * .81, h * .022, '#a5dcb4', 5, [2, 3]); },
     tower(g, w, h) { const n = Math.ceil(h / (w * .3)); g.save(); g.beginPath(); g.rect(-w * .24, -h, w * .48, h); g.clip(); for (let i = -1; i <= n; i++) shape(g, i % 2 ? '#fff' : '#ff6fa8', `M${-w * .3} ${-i * w * .3}L${w * .3} ${-i * w * .3 - w * .2}V${-i * w * .3 - w * .5}L${-w * .3} ${-i * w * .3 - w * .3}Z`); g.restore(); disc(g, 0, -h, w * .46, '#ff6fa8'); disc(g, 0, -h, w * .3, '#fff'); disc(g, 0, -h, w * .15, '#ff6fa8'); } }
 };
+const crystal = (g, x, y, w, h, a, c, d) => { g.save(); g.translate(x, y); g.rotate(a); shape(g, c, `M${-w} 0L${-w} ${-h * .75}L0 ${-h}L${w} ${-h * .75}L${w} 0Z`); shape(g, d, `M0 0V${-h}L${w} ${-h * .75}V0Z`); g.restore(); };
+LEVELS.garden = { name: 'Garden Canals', items: ['carrot', 'tomato', 'corn', 'broccoli', 'eggplant'], rare: 'pumpkin', sky: ['#7cc8ee', '#d5f0e4', '#fdf6d0'], water: ['#3aa6a0', '#1c7c80'], set: [[22, .5], [14, .64], [14, .38], [14, .66], [16, .34]],
+  back(g, w, h) { ridge(g, w, h, h * .68, h * .05, '#a9d8a0', 4); for (const f of [.22, .7]) { const x = w * f, u = h * .05, y = h * .7; shape(g, '#fff6e6', `M${x - u} ${y}L${x - u * .6} ${y - u * 3}H${x + u * .6}L${x + u} ${y}Z`); shape(g, '#d8523f', `M${x - u * .75} ${y - u * 3}L${x} ${y - u * 4}L${x + u * .75} ${y - u * 3}Z`); g.save(); g.translate(x, y - u * 3); for (let i = 0; i < 4; i++) { g.rotate(TAU / 4); g.fillStyle = '#7a4d2c'; g.fillRect(-u * .06, 0, u * .12, u * 2.1); g.fillStyle = '#fffaf0'; g.fillRect(u * .06, u * .5, u * .5, u * 1.5); } g.restore(); } },
+  mid(g, w, h) { ridge(g, w, h, h * .76, h * .02, '#7fbf63', 2, [1, 3]); for (let i = 0; i < 9; i++) { const x = (i + .08) / 9 * w, q = w / 9 * .84, y = h * .79; for (let k = 0; k < 4; k++) { const px = x + q * (k + .5) / 4; puff(g, px, y - h * .012, h * .014, '#3f9148'); disc(g, px, y - h * .012, h * .011, ['#ff8a2b', '#e63a35', '#ffd531', '#8a48c6'][i % 4]); } g.fillStyle = '#8f5a38'; g.fillRect(x, y, q, h * .05); g.fillStyle = '#a97048'; g.fillRect(x, y, q, h * .012); } },
+  tower(g, w, h) { g.fillStyle = '#3f9148'; g.fillRect(-w * .06, -h, w * .12, h); for (let y = w * .5; y < h - w * .5; y += w * .7) { shape(g, '#4ea653', `M0 ${-y}Q${w * .5} ${-y - w * .5} ${w * .6} ${-y - w * .1}Q${w * .3} ${-y + w * .1} 0 ${-y}Z`); } g.save(); g.translate(0, -h); for (let i = 0; i < 14; i++) { g.rotate(TAU / 14); g.fillStyle = i % 2 ? '#ffd23f' : '#ffb02e'; g.beginPath(); g.ellipse(0, -w * .4, w * .1, w * .2, 0, 0, TAU); g.fill(); } disc(g, 0, 0, w * .28, '#7a4d2c'); g.restore(); } };
+LEVELS.caves = { name: 'Crystal Caves', items: ['ruby', 'sapphire', 'emerald', 'amethyst', 'topaz'], rare: 'diamond', cave: 1, sky: ['#143c4c', '#1d6874', '#6cc9c4'], water: ['#1f8f9c', '#0d5564'], set: [[22, .42], [13, .82], [22, .34], [13, .86], [24, .36]],
+  back(g, w, h) { const r = rnd(11), n = 12; for (let i = 0; i < n; i++) { const x = (i + .5) / n * w, q = w / n * .62, d = h * (.08 + r() * .15); shape(g, '#0f2f3d', `M${x - q} -2H${x + q}L${x + q * .1} ${d}Z`); } ridge(g, w, h, h * .72, h * .05, '#1a5561', 2); for (let i = 0; i < 9; i++) crystal(g, (i + .5) / 9 * w, h * .74, h * .014, h * (.07 + r() * .08), (r() - .5) * .5, ['#58d6d0', '#ff8fc4', '#ffd23f'][i % 3], ['#2fa9ab', '#d8609c', '#e0a42b'][i % 3]); },
+  mid(g, w, h) { ridge(g, w, h, h * .8, h * .02, '#12404e', 5, [2, 3]); const r = rnd(5); for (let i = 0; i < 6; i++) { const x = (i + .5) / 6 * w, c = [['#c78bff', '#8e4fd0'], ['#7fe6ff', '#2f9fd0'], ['#ff9db4', '#d8445f']][i % 3]; crystal(g, x - h * .022, h * .82, h * .014, h * .07, -.35, ...c); crystal(g, x + h * .024, h * .82, h * .015, h * .08, .32, ...c); crystal(g, x, h * .82, h * .02, h * (.11 + r() * .04), 0, ...c); } },
+  tower(g, w, h) { crystal(g, -w * .28, 0, w * .16, h * .6, -.1, '#7fe6ff', '#2f9fd0'); crystal(g, w * .28, 0, w * .16, h * .7, .1, '#7fe6ff', '#2f9fd0'); crystal(g, 0, 0, w * .26, h, 0, '#b8f4ff', '#4fb8e0'); },
+  roof(g, w, h) { shape(g, '#d8609c', `M${-w * .5} ${-h}H${w * .5}L${w * .3} ${-h * .45}L0 0L${-w * .3} ${-h * .45}Z`); shape(g, '#ff9dc6', `M${-w * .28} ${-h}H${w * .06}L0 0L${-w * .16} ${-h * .45}Z`); } };
+LEVELS.fjord = { name: 'Viking Fjord', items: ['goldcoin', 'silvercoin', 'shield', 'helmet', 'horn'], rare: 'chest', sky: ['#3f86bd', '#a9d3e6', '#fbeedd'], water: ['#2b7194', '#164a69'], set: [[24, .46], [45, .72], [30, .3]],
+  back(g, w, h) { for (const [f, q, y] of [[.02, .2, .3], [.3, .17, .4], [.55, .22, .26], [.82, .18, .38], [1.02, .2, .3]]) { const x = w * f, u = w * q, t = h * y, b = h * .86, k = .3; shape(g, '#6d8fab', `M${x - u} ${b}L${x} ${t}L${x + u} ${b}Z`); shape(g, '#557792', `M${x} ${t}L${x + u} ${b}H${x + u * .1}Z`); const s = (b - t) * k; shape(g, '#fff', `M${x} ${t}L${x + u * k} ${t + s}L${x + u * .14} ${t + s * .75}L${x} ${t + s * 1.15}L${x - u * .15} ${t + s * .75}L${x - u * k} ${t + s}Z`); } },
+  mid(g, w, h) { ridge(g, w, h, h * .78, h * .035, '#47765a', 3, [1, 3]); for (let i = 0; i < 26; i++) { const x = (i + .5) / 26 * w, u = h * .02 * (1 + (i % 3) * .25); if (i % 9 > 6) continue; shape(g, i % 2 ? '#2c5a45' : '#356b52', `M${x - u} ${h * .81}L${x} ${h * .81 - u * 3.4}L${x + u} ${h * .81}Z`); } for (const f of [.29, .635, .97]) { const x = w * f, u = h * .03; g.fillStyle = '#7a4d2c'; g.fillRect(x - u, h * .81 - u, u * 2, u * 1.4); shape(g, '#c4473c', `M${x - u * 1.4} ${h * .81 - u * .9}L${x} ${h * .81 - u * 2.3}L${x + u * 1.4} ${h * .81 - u * .9}Z`); } },
+  tower(g, w, h) { shape(g, '#5c6a78', `M${-w * .5} 0L${-w * .36} ${-h * .5}L${-w * .24} ${-h * .9}L${w * .05} ${-h - w * .2}L${w * .3} ${-h * .85}L${w * .34} ${-h * .4}L${w * .5} 0Z`); shape(g, '#465260', `M${w * .05} ${-h - w * .2}L${w * .3} ${-h * .85}L${w * .34} ${-h * .4}L${w * .5} 0H${w * .1}Z`); shape(g, '#fff', `M${-w * .24} ${-h * .9}L${w * .05} ${-h - w * .2}L${w * .3} ${-h * .85}L${w * .12} ${-h * .82}L0 ${-h * .9}L${-w * .12} ${-h * .8}Z`); } };
+LEVELS.volcano = { name: 'Dragon Volcano', items: ['redegg', 'blueegg', 'greenegg', 'purpleegg', 'flame'], rare: 'goldegg', puff: '#8a5a64', sky: ['#59243f', '#c4503f', '#ffc06b'], water: ['#ff8a2b', '#c42f3a'], set: [[24, .42], [24, .84], [26, .28], [18, .9], [26, .3]],
+  back(g, w, h) { const x = w * .5, t = h * .34, b = h * .82; puff(g, x + h * .03, t - h * .1, h * .07, '#7a3f50'); puff(g, x - h * .02, t - h * .04, h * .045, '#94505a'); shape(g, '#5b2b3a', `M${x - w * .42} ${b}Q${x - w * .12} ${h * .6} ${x - h * .07} ${t}H${x + h * .07}Q${x + w * .12} ${h * .6} ${x + w * .42} ${b}Z`); shape(g, '#ff8a2b', `M${x - h * .07} ${t}H${x + h * .07}Q${x + h * .06} ${t + h * .1} ${x + h * .09} ${t + h * .2}Q${x + h * .03} ${t + h * .12} ${x + h * .02} ${t + h * .3}Q${x - h * .01} ${t + h * .14} ${x - h * .05} ${t + h * .22}Q${x - h * .04} ${t + h * .1} ${x - h * .07} ${t}Z`); shape(g, '#ffd23f', `M${x - h * .045} ${t}H${x + h * .045}Q${x + h * .01} ${t + h * .06} ${x} ${t + h * .16}Q${x - h * .02} ${t + h * .06} ${x - h * .045} ${t}Z`); },
+  mid(g, w, h) { ridge(g, w, h, h * .78, h * .03, '#3f1f2e', 3, [2, 5]); const r = rnd(9); for (let i = 0; i < 8; i++) { const x = (i + .5) / 8 * w, u = h * .03 * (.8 + r() * .5); shape(g, '#2d1622', `M${x - u} ${h * .85}L${x - u * .3} ${h * .8 - u * 1.6}L${x + u * .2} ${h * .8 - u}L${x + u} ${h * .85}Z`); g.save(); g.translate(x + u * 1.3, h * .815); g.scale(u * .45, u * .45); ITEMS[['redegg', 'greenegg', 'purpleegg'][i % 3]].draw(g); g.restore(); } },
+  tower(g, w, h) { shape(g, '#2d1622', `M${-w * .45} 0L${-w * .3} ${-h * .55}L${-w * .1} ${-h - w * .15}L${w * .14} ${-h * .88}L${w * .28} ${-h * .5}L${w * .45} 0Z`); shape(g, '#ff8a2b', `M${-w * .06} ${-h * .9}L${w * .04} ${-h * .6}L${-w * .08} ${-h * .4}L${w * .02} ${-h * .1}L${-w * .02} ${-h * .4}L${w * .09} ${-h * .6}Z`); } };
 const ctx = $('c').getContext('2d');
 let W = 0, H = 0, layers = null, layerKey = '';
 function resize() { const d = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; $('c').width = W * d; $('c').height = H * d; ctx.setTransform(d, 0, 0, d, 0, 0); layers = null; }
@@ -316,8 +387,8 @@ function scene(id, x, t) {
   const L = LEVELS[id], key = id + W + 'x' + H;
   if (!layers || layerKey !== key) { layerKey = key; layers = [L.back, L.mid].map(f => { const c = document.createElement('canvas'); c.width = Math.ceil(Math.max(W, H * 1.4)); c.height = H; f.call(L, c.getContext('2d'), c.width, H); return c; }); }
   const s = ctx.createLinearGradient(0, 0, 0, H * .85); L.sky.forEach((c, i) => s.addColorStop(i / 2, c)); ctx.fillStyle = s; ctx.fillRect(0, 0, W, H);
-  disc(ctx, W * .78, H * .2, H * .075, '#fff6cf');
-  for (let i = 0; i < 5; i++) { const span = W + 260, cx = ((i * span / 5 * 1.7 - x * .12) % span + span) % span - 130; ctx.globalAlpha = .85; puff(ctx, cx, H * (.12 + (i * 37 % 40) / 100), H * .028 + i * 3, '#fff'); } ctx.globalAlpha = 1;
+  if (!L.cave) disc(ctx, W * .78, H * .2, H * .075, L.puff ? '#ffd98a' : '#fff6cf');
+  if (!L.cave) for (let i = 0; i < 5; i++) { const span = W + 260, cx = ((i * span / 5 * 1.7 - x * .12) % span + span) % span - 130; ctx.globalAlpha = .85; puff(ctx, cx, H * (.12 + (i * 37 % 40) / 100), H * .028 + i * 3, L.puff || '#fff'); } ctx.globalAlpha = 1;
   layers.forEach((c, i) => { let o = -Math.floor((x * (i ? .45 : .18)) % c.width); for (; o < W; o += c.width) ctx.drawImage(c, o, 0); });
   const y = H * .84, q = ctx.createLinearGradient(0, y, 0, H); q.addColorStop(0, L.water[0]); q.addColorStop(1, L.water[1]); ctx.fillStyle = q; ctx.fillRect(0, y, W, H - y);
   ctx.strokeStyle = '#ffffff66'; ctx.lineWidth = 3; ctx.lineCap = 'round';
@@ -334,7 +405,7 @@ function course(level, kid, dur) {
   if (kid) { while (t < dur) { go(16, .42); go(14, .62); const a = t; if (a + 14 < dur - 8) { rests.push([a - 2, a + 13]); go(13, .5); } } }
   else {
     go(18, .42);
-    const set = level === 'kingdom' ? [[24, .5], [14, .68], [22, .34], [14, .62], [20, .42]] : [[24, .5], [18, .78], [22, .26], [12, .62], [12, .34], [12, .7], [24, .3]];
+    const set = LEVELS[level].set || (level === 'kingdom' ? [[24, .5], [14, .68], [22, .34], [14, .62], [20, .42]] : [[24, .5], [18, .78], [22, .26], [12, .62], [12, .34], [12, .7], [24, .3]]);
     for (let i = 0; t < dur - 55; i++) go(...set[i % set.length]);
     go(20, .76); go(Math.max(12, dur - t), .26); // last climb, then an easy glide home
   }
@@ -353,9 +424,11 @@ function course(level, kid, dur) {
 }
 
 /* ---------- The run ---------- */
+const REACH = { easy: .17, steady: .14, push: .11 };
 const SPAN = { easy: .72, steady: .94, push: 1.2 }; // how far stroke rate must move to climb
+const spanOf = p => p.kid ? .7 : clamp(Math.min(SPAN[p.effort || 'steady'], (36 / p.base - 1) / .35), .4, 1.2); // never ask for much over 36 strokes/min
 let run = null, wake = null;
-const rateFor = (a, p) => Math.round(p.base * (1 + (a - .5) * (p.kid ? .7 : SPAN[p.effort || 'steady'])));
+const rateFor = (a, p) => Math.round(p.base * (1 + (a - .5) * spanOf(p)));
 async function keepAwake() { try { wake = await navigator.wakeLock.request('screen'); } catch (e) {} }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && run && !run.over) keepAwake(); });
 function start(sim) {
@@ -364,8 +437,8 @@ function start(sim) {
   row.sim = sim; row.meters = row.count = row.cals = 0; row.lastStroke = -1e9; held = false;
   if (sim) { row.strokes = simStrokes; row.dist = Math.floor(simDist); row.rate = 0; }
   const dur = (p.kid ? p.kmin || 2 : p.min || 10) * 60;
-  run = { p, sim, dur, t: 0, x: 0, alt: 0, vy: 0, ph: 0, kick: 0, warm: p.base ? null : [], warmT: 0, got: {}, n: 0, streak: 0, best: 0, fx: [], idle: 0, moved: 0, paused: false, over: false, shake: 0, cueAt: 0, log: [], logAt: 0, sum: 0, sumW: 0, cnt: 0, shownM: 0, ...course(p.level, p.kid, dur) };
-  if (run.warm) { p.base = 24; run.newBase = true; }
+  run = { p, sim, dur, t: 0, x: 0, alt: 0, vy: 0, ph: 0, kick: 0, warm: p.base || sim ? null : [], warmT: 0, got: {}, n: 0, streak: 0, best: 0, fx: [], idle: 0, moved: 0, paused: false, over: false, shake: 0, cueAt: 0, log: [], logAt: 0, sum: 0, sumW: 0, cnt: 0, shownM: 0, ...course(p.level, p.kid, dur) };
+  if (!p.base) { p.base = 24; run[sim ? 'simBase' : 'newBase'] = true; }
   row.onStroke = () => { if (run) { run.kick = 1; run.idle = 0; } };
   $('home').hidden = true; $('hud').hidden = false; $('cue').textContent = '';
   document.querySelectorAll('#hud .adult').forEach(e => e.hidden = !!p.kid);
@@ -392,7 +465,7 @@ function step(dt) {
   const resting = !R.warm && R.rests.some(([a, b]) => R.t >= a && R.t < b);
   R.idle = r ? 0 : R.idle + dt;
   // Height: stroke rate against this player's own comfortable rate
-  let want = r ? .5 + (r / p.base - 1) / (p.kid ? .7 : SPAN[p.effort || 'steady']) : 0;
+  let want = r ? .5 + (r / p.base - 1) / spanOf(p) : 0;
   want = clamp(want, r ? (p.kid ? .34 : .06) : 0, 1);
   if (p.kid && r) want = mix(want, R.path(R.t), .55); // helpful wind for kids
   if (resting) want = R.path(R.t);
@@ -406,7 +479,7 @@ function step(dt) {
   if (R.warm) { // first flight: learn a comfortable rate, counting only real rowing
     if (r) { R.warmT += dt; R.x += dt * W / 11; if (R.warmT > 6 && now - R.logAt > 900) { R.warm.push(row.rate); R.logAt = now; } }
     const left = Math.ceil(24 - R.warmT); cue(r ? (p.kid ? 'Row nice and easy! ' + left : 'Warm-up: find an easy rhythm. ' + left) : 'Pull to take off!', true);
-    if (R.warmT >= 24) { const s = R.warm.filter(Boolean).sort((a, b) => a - b); p.base = clamp(s[s.length >> 1] || 22, 12, 30); R.warm = null; R.newBase = false; if (!R.sim) store(); else R.simBase = true; pop(p.kid ? 'Here we go!' : 'Your cruising speed: ' + Math.round(p.base), 2500); if (p.kid) talk('Here we go!'); }
+    if (R.warmT >= 24) { const s = R.warm.filter(Boolean).sort((a, b) => a - b); p.base = clamp(s[s.length >> 1] || 22, 12, 30); R.warm = null; R.newBase = false; store(); pop(p.kid ? 'Here we go!' : 'Your cruising speed: ' + Math.round(p.base), 2500); if (p.kid) talk('Here we go!'); }
     return hud(r);
   }
   const stall = R.idle > (R.t < 1 ? 0 : 3) && !resting;
@@ -414,18 +487,18 @@ function step(dt) {
   R.t += dt; R.x += dt * W / 11; R.moved += dt; R.streakHold = Math.max(0, (R.streakHold || 0) - dt);
   if (r) { R.sum += r * dt; R.sumW += row.watts * dt; R.cnt += dt; }
 
-  const bw = boatW(), bx = W * (W > H ? .26 : .3), by = yOf(R.alt), pps = W / 11, reachY = p.kid ? H * .15 : bw * .36;
+  const bw = boatW(), bx = W * (W > H ? .26 : .3), by = yOf(R.alt), pps = W / 11, reachY = H * .6 * (p.kid ? .25 : REACH[p.effort || 'steady']), reachX = Math.min(bw * .42, pps * 1.1);
   for (const it of R.items) {
     if (it.done) continue; const dx = (it.t - R.t) * pps; if (dx > bw) break;
     const iy = yOf(it.a) - bw * .06;
-    if (dx < bw * .42 && dx > -bw * .42 && Math.abs(iy - (by - bw * .1)) < reachY) {
+    if (dx < reachX && dx > -reachX && Math.abs(iy - (by - bw * .1)) < reachY) {
       it.done = 1; it.gr.got++; R.got[it.kind] = (R.got[it.kind] || 0) + 1; R.n++; R.streak++; R.best = Math.max(R.best, R.streak);
       tone(scale[Math.min(7, R.streak % 8)], .16); if (ITEMS[it.kind].rare) { [659, 880, 1175].forEach((f, i) => tone(f, .25, 'triangle', .16, i * .09)); pop('A ' + ITEMS[it.kind].one + '!'); if (p.kid) talk('Wow! A ' + ITEMS[it.kind].one + '!'); }
       for (let i = 0; i < 6; i++) R.fx.push({ x: bx + dx, y: iy, vx: (Math.random() - .5) * 170, vy: (Math.random() - .7) * 170, l: .6, c: ['#fff', '#ffd23f', '#ff8fc4'][i % 3] });
     } else if (dx < -bw * .45) { it.done = 2; if (!p.kid) R.streak = 0; }
   }
   if (p.kid) for (const g of R.groups) if (!g.said && R.t > g.end + 1.3) { g.said = 1; if (g.got && !ITEMS[g.kind].rare) { const s = g.got + ' ' + (g.got > 1 ? ITEMS[g.kind].many : ITEMS[g.kind].one) + '!'; pop(s); talk(s); } }
-  for (const b of R.blocks) if (!b.hit && Math.abs(b.t - R.t) * pps < bw * .4 && (b.low ? R.alt < b.a - .02 : R.alt > b.a + .02)) { b.hit = 1; R.streak = 0; R.shake = .5; tone(110, .3, 'sawtooth', .1); pop(b.low ? 'Bump! Climb higher' : 'Zap! Fly lower'); }
+  for (const b of R.blocks) if (!b.hit && Math.abs(b.t - R.t) * pps < bw * .4 && (b.low ? R.alt < b.a - .02 : R.alt > b.a + .02)) { b.hit = 1; R.streak = 0; R.shake = .5; tone(110, .3, 'sawtooth', .1); pop(b.low ? 'Bump! Climb higher' : LEVELS[p.level].roof ? 'Bonk! Fly lower' : 'Zap! Fly lower'); }
 
   if (resting) { if (R.wasRest !== true && p.kid) { talk('Rest time! Wiggle your fingers.'); } cue('Rest time! Wiggle your fingers', true); }
   else {
@@ -447,7 +520,7 @@ function haul(el, kinds, counts, all) {
 }
 function finish() {
   const R = run; if (!R || R.over) return; const p = R.p; R.over = true; row.onStroke = null;
-  if (R.newBase || R.simBase) p.base = null; // no real warm-up was finished
+  const usedBase = p.base; if (R.newBase || R.simBase) p.base = null; // no real warm-up was finished
   try { wake && wake.release(); } catch (e) {}
   const m = Math.round(row.meters);
   if (!R.sim) {
@@ -460,10 +533,10 @@ function finish() {
   $('doneText').textContent = R.sim ? 'Practice flight: nothing was saved to the album or the family voyage.' : 'Added to the family voyage: ' + m + ' meters. Total so far: ' + save.voyage.toLocaleString() + '.';
   if (p.kid) talk('You did it! You collected ' + R.n + ' treasures!');
   const L = LEVELS[p.level]; haul($('haul'), [...L.items, L.rare], R.got);
-  const total = R.items.filter(i => i.t <= R.t).length, avg = R.cnt ? R.sum / R.cnt : 0;
+  const total = R.items.filter(i => i.done || i.t <= R.t).length, avg = R.cnt ? R.sum / R.cnt : 0;
   const facts = p.kid ? [[R.n, 'treasures']] : [[R.n + ' of ' + total, 'collected'], [R.best, 'best streak'], [m, 'meters'], [Math.round(avg), 'average strokes/min'], [Math.round(R.cnt ? R.sumW / R.cnt : 0), 'average watts'], [row.cals, 'calories (rower’s count)']];
   $('facts').innerHTML = facts.map(([a, b]) => `<div><b>${a}</b>${b}</div>`).join('');
-  R.report = ['SKY OARS RUN v1', p.level + ' | ' + (p.kid ? 'kid' : p.effort || 'steady') + ' | base ' + (p.base || 'none') + ' | ' + (R.sim ? 'practice' : 'rower') + ' | screen ' + W + 'x' + H, 'got ' + R.n + '/' + total + ' m ' + m + ' strokes ' + row.count, 'sec,rate,watts,height,target', ...R.log].join('\n');
+  R.report = ['SKY OARS RUN v2', p.level + ' | ' + (p.kid ? 'kid' : p.effort || 'steady') + ' | base ' + usedBase + ' | ' + (R.sim ? 'practice' : 'rower') + ' | screen ' + W + 'x' + H, 'got ' + R.n + '/' + total + ' m ' + m + ' strokes ' + row.count, 'sec,rate,watts,height,target', ...R.log].join('\n');
   $('logText').hidden = true; $('doneSheet').hidden = false;
 }
 $('copyLog').onclick = async () => { const t = $('logText'); t.value = run.report; try { await navigator.clipboard.writeText(t.value); $('copyLog').textContent = 'Copied'; } catch (e) { t.hidden = false; t.focus(); t.setSelectionRange(0, 1e6); $('copyLog').textContent = 'Select the text and copy'; } setTimeout(() => $('copyLog').textContent = 'Copy run details', 2500); };
@@ -476,6 +549,7 @@ function paint(t, dt) {
   if (!R.warm) {
     for (const b of R.blocks) { const x = bx + (b.t - R.t) * pps; if (x < -120 || x > W + 120) continue;
       if (b.low) { ctx.save(); ctx.translate(x, H * .86); LEVELS[p.level].tower(ctx, bw * .62, H * .86 - yOf(b.a) - bw * .2); ctx.restore(); }
+      else if (LEVELS[p.level].roof) { ctx.save(); ctx.translate(x, yOf(b.a) - bw * .08); LEVELS[p.level].roof(ctx, bw * .62, yOf(b.a) - bw * .08 + 4); ctx.restore(); }
       else { const y = yOf(b.a) - bw * .3; puff(ctx, x, y, bw * .24, '#5b5876'); puff(ctx, x - 3, y - 5, bw * .2, '#7a7796'); ctx.save(); ctx.translate(x, y + bw * .16); ctx.scale(bw * .12, bw * .12); shape(ctx, '#ffd23f', 'M.1 0L-.6 1.1L-.05 1.1L-.35 2.1L.6 .8L.1 .8L.45 0Z'); ctx.restore(); } }
     const s = clamp(Math.min(W, H) * .095, 38, 74) * (p.kid ? 1.35 : 1);
     for (const it of R.items) { const x = bx + (it.t - R.t) * pps; if (x > W + s) break; if (it.done === 1 || x < -s) continue; const y = yOf(it.a) - bw * .06 + (calm ? 0 : Math.sin(t * 3 + it.t) * 4), q = ITEMS[it.kind].rare ? s * 1.35 : s; if (ITEMS[it.kind].rare) disc(ctx, x, y, q * .62, '#fff8c988'); ctx.drawImage(sprite(it.kind), x - q / 2, y - q / 2, q, q); }

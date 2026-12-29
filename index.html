@@ -179,26 +179,33 @@ function parseRower(dv) {
   return o;
 }
 const row = { on: false, sim: false, rate: 0, watts: 0, pace: 0, strokes: null, dist: null, kcal: null, lastStroke: -1e9, lastPacket: 0, meters: 0, count: 0, cals: 0, onStroke: null };
+// The maker's own channel (fff1) reports each stroke about 0.8 s before the standard one
+function parseMaker(v) { return v.byteLength === 13 && v.getUint8(0) === 2 && v.getUint8(1) === 0x43 ? { strokes: v.getUint16(9, true) } : {}; }
 function feed(d) {
+  if ('strokes' in d && row.strokes !== null && d.strokes < row.strokes && row.strokes - d.strokes < 4) { d = { ...d }; delete d.strokes; } // the slower channel catching up
   const now = performance.now(); row.lastPacket = now;
   for (const k of ['rate', 'watts', 'pace']) if (k in d) row[k] = d[k];
   const step = (k, max) => { if (!(k in d)) return 0; const was = row[k]; row[k] = d[k]; const n = was === null ? 0 : d[k] - was; return n > 0 && n <= max ? n : 0; };
   const s = step('strokes', 20);
-  if (s) { row.lastStroke = now; row.count += s; if (row.onStroke) row.onStroke(); }
+  if (s) { countStroke(now, s); row.lastStroke = now; row.count += s; if (row.onStroke) row.onStroke(); }
   row.meters += step('dist', 300);
   row.cals += step('kcal', 30);
 }
+/* The R26 takes 8-10 s to work out a rate after a pause, and sometimes spikes. So time the strokes here too,
+   and trust the rower's own number only when the two roughly agree. */
+const hits = [];
+function countStroke(now, n) { if (hits.length && now - hits[hits.length - 1] > 5500) hits.length = 0; const from = hits.length ? hits[hits.length - 1] : now - 1; for (let i = 1; i <= Math.min(n, 3); i++) hits.push(from + (now - from) * i / Math.min(n, 3)); while (hits.length > 5) hits.shift(); }
+function trueRate(rep, base) { const n = hits.length, sane = rep > 0 && rep <= 50; if (n < 3) return Math.max(sane ? rep : 0, base * .85); const per = k => Math.min(48, Math.max(8, 60000 * k / (hits[n - 1] - hits[n - 1 - k]))), est = per(n - 1), quick = per(2); if (!sane || rep < est * .72 || rep > est * 1.4) return quick * .5 + est * .5; return Math.abs(quick / rep - 1) < .25 ? rep : rep + (quick - rep) * .7; } // lean toward the newest strokes when the pace is changing
 function strokeRate() {
-  const quiet = (performance.now() - row.lastStroke) / 1000, r = row.rate;
-  if (quiet > clamp(1.8 * 60 / Math.max(r, 10), 3, 7)) return 0;
-  return r || 14; // first pull after a rest: the rower has not worked out a rate yet
+  const quiet = (performance.now() - row.lastStroke) / 1000; if (quiet > 7) return 0;
+  const r = trueRate(row.rate, (run && run.p.base) || 24); return quiet > clamp(1.8 * 60 / Math.max(r, 10), 3, 7) ? 0 : r;
 }
 let device = null, wantLink = false;
 const net = m => { $('net').textContent = m; };
 async function connect(all) {
   if (!navigator.bluetooth) { net('This browser can’t use Bluetooth. On an iPad or iPhone, open this page in the Bluefy app.'); return; }
   try {
-    const optionalServices = [uuid(0x1826)];
+    const optionalServices = [uuid(0x1826), uuid(0xfff0)];
     net('Choose your rower. It starts with MRK.');
     const picked = await navigator.bluetooth.requestDevice(all ? { acceptAllDevices: true, optionalServices }
       : { filters: [{ services: [uuid(0x1826)] }, { namePrefix: 'MRK' }, { namePrefix: 'MERACH' }], optionalServices });
@@ -208,12 +215,14 @@ async function connect(all) {
   drawHome();
 }
 const onPacket = e => { if (e.target.value && !row.sim) feed(parseRower(e.target.value)); };
+const onMaker = e => { if (e.target.value && !row.sim) feed(parseMaker(e.target.value)); };
 async function link() {
   net('Connecting…');
   const srv = await device.gatt.connect(), svc = await srv.getPrimaryService(uuid(0x1826)), ch = await svc.getCharacteristic(uuid(0x2ad1));
   ch.removeEventListener('characteristicvaluechanged', onPacket);
   ch.addEventListener('characteristicvaluechanged', onPacket);
   await ch.startNotifications();
+  try { const mk = await (await srv.getPrimaryService(uuid(0xfff0))).getCharacteristic(uuid(0xfff1)); mk.removeEventListener('characteristicvaluechanged', onMaker); mk.addEventListener('characteristicvaluechanged', onMaker); await mk.startNotifications(); } catch (e) {}
   row.on = true; wantLink = true; net('Rower connected.');
 }
 function dropped() {
@@ -445,6 +454,7 @@ function course(level, kid, dur) {
     go(20, .76); go(Math.max(12, dur - t), .26); // last climb, then an easy glide home
   }
   const path = u => { for (let i = 1; i < keys.length; i++) if (u <= keys[i][0]) { const [a, y] = keys[i - 1], [b, z] = keys[i]; const k = clamp((u - a) / Math.max(.01, b - a), 0, 1); return mix(y, z, k * k * (3 - 2 * k)); } return keys[keys.length - 1][1]; };
+  if (!kid && me() && (me().effort || 'steady') === 'easy') for (const k of keys) k[1] = .5 + (k[1] - .5) * .75; // easy: smaller climbs and dips
   const L = LEVELS[level], r = rnd(1 + Math.floor(Math.random() * 1e6)), items = [], groups = [], blocks = [];
   let k = 0;
   for (let u = 6; u < dur - 3;) {
@@ -508,13 +518,13 @@ function step(dt) {
   if (resting) want = R.path(R.t);
   if (R.warm) want = r ? .45 : 0;
   R.kick *= Math.exp(-dt * 3);
-  const before = R.alt; R.alt += (want - R.alt) * (1 - Math.exp(-dt / (want < R.alt ? 1.3 : .9))) + R.kick * dt * .05; R.alt = clamp(R.alt, 0, 1);
+  const before = R.alt; R.alt += (want - R.alt) * (1 - Math.exp(-dt / (!r && !resting ? 3.2 : want < R.alt ? 1.1 : .75))) + R.kick * dt * .05; R.alt = clamp(R.alt, 0, 1);
   R.vy = mix(R.vy, (R.alt - before) / Math.max(dt, .001), .1);
   R.ph += dt * TAU * (r || (resting ? 0 : 0)) / 60;
   R.shownM = Math.max(R.shownM, row.meters); if (r && row.pace > 30 && row.pace < 900) R.shownM = Math.min(row.meters + 10, R.shownM + dt * 500 / row.pace);
 
   if (R.warm) { // first flight: learn a comfortable rate, counting only real rowing
-    if (r) { R.warmT += dt; R.x += dt * W / 11; if (R.warmT > 6 && now - R.logAt > 900) { R.warm.push(row.rate); R.logAt = now; } }
+    if (r) { R.warmT += dt; R.x += dt * W / 11; if (R.warmT > 6 && now - R.logAt > 900) { R.warm.push(r); R.logAt = now; } }
     const left = Math.ceil(24 - R.warmT); cue(r ? (p.kid ? 'Row nice and easy! ' + left : 'Warm-up: find an easy rhythm. ' + left) : 'Pull to take off!', true);
     if (R.warmT >= 24) { const s = R.warm.filter(Boolean).sort((a, b) => a - b); p.base = clamp(s[s.length >> 1] || 22, 12, 30); R.warm = null; R.newBase = false; store(); pop(p.kid ? 'Here we go!' : 'Your cruising speed: ' + Math.round(p.base), 2500); if (p.kid) talk('Here we go!'); if (R.race) { R.breather = 6; $('pop').classList.remove('on'); } }
     return hud(r);
@@ -541,12 +551,13 @@ function step(dt) {
   if (resting) { if (R.wasRest !== true && p.kid) { talk('Rest time! Wiggle your fingers.'); } cue('Rest time! Wiggle your fingers', true); }
   else {
     if (R.wasRest) talk('Ready? Row!');
-    const ahead = R.path(Math.min(R.dur, R.t + 5)), d = ahead - R.alt, spm = rateFor(ahead, p);
+    const ahead = R.path(Math.min(R.dur, R.t + (p.kid ? 5 : p.lead || 8))), d = ahead - R.alt, spm = rateFor(ahead, p), dr = spm - r;
     if (p.kid) cue(d > .12 ? 'Row, row, row! ⬆' : d < -.14 ? 'Slow and easy ⬇' : 'You’re flying!');
-    else cue(R.dur - R.t < 12 ? 'Glide home, nice and easy' : d > .09 ? 'Climb! Speed up to ' + spm : d < -.09 ? 'Glide. Ease down to ' + spm : 'Hold it around ' + spm);
+    else cue(R.dur - R.t < 12 ? 'Glide home, nice and easy' : dr > 1.8 ? 'Climb! Speed up to ' + spm : dr < -1.8 ? 'Glide. Ease down to ' + spm + ', don’t stop' : 'Hold it around ' + spm);
   }
   R.wasRest = resting;
-  if (R.t - R.logAt2 > 1 || R.logAt2 === undefined) { R.logAt2 = R.t; R.log.push([R.t.toFixed(0), r.toFixed(0), row.watts, R.alt.toFixed(2), R.path(R.t).toFixed(2)].join(',')); }
+  if (R.t - R.logAt2 > 1 || R.logAt2 === undefined) { R.logAt2 = R.t; R.log.push([R.t.toFixed(0), r.toFixed(0), row.rate, row.watts, R.alt.toFixed(2), R.path(R.t).toFixed(2)].join(',')); }
+  if (!p.kid && R.t - (R.syncAt || -1) >= 1) { R.syncAt = R.t; (R.sync = R.sync || []).push([R.path(R.t), R.alt]); }
   if (R.t >= R.dur) finish();
   hud(r);
 }
@@ -585,12 +596,15 @@ function haul(el, kinds, counts, all) {
   el.textContent = '';
   for (const k of kinds) { const n = counts[k] || 0; if (!n && !all) continue; const d = document.createElement('div'); if (!n) d.className = 'no'; d.append(pic(k)); const b = document.createElement('b'); b.textContent = n; d.append(b, n ? ITEMS[k].name : 'Not yet'); el.append(d); }
 }
+// How many seconds the boat trailed the course: the shift where the two match best
+function delayOf(s) { if (s.length < 150) return null; let best = -2, at = 0; for (let L = -4; L <= 9; L++) { let n = 0, x = 0, y = 0, xx = 0, yy = 0, xy = 0; for (let i = 5; i < s.length - 10; i++) { const a = s[i][0], b = s[i + L]; if (!b) continue; const c = b[1]; n++; x += a; y += c; xx += a * a; yy += c * c; xy += a * c; } const v = (n * xy - x * y) / Math.sqrt((n * xx - x * x) * (n * yy - y * y) || 1); if (v > best) { best = v; at = L; } } return best > .45 ? at : null; }
 function finish() {
   const R = run; if (!R || R.over) return; const p = R.p; R.over = true; row.onStroke = null;
   const usedBase = p.base; if (R.newBase || R.simBase) p.base = null; // no real warm-up was finished
   try { wake && wake.release(); } catch (e) {}
   const m = Math.round(row.meters), was = save.voyage; let record = false;
   if (R.race && R.won) R.got = { ribbon: 1 };
+  const lag = !R.sim && !R.race && !p.kid ? delayOf(R.sync || []) : null; if (lag !== null) p.lead = +clamp((p.lead || 8) + lag * .6, 5, 11).toFixed(1);
   if (!R.sim) {
     p.album = p.album || {}; for (const k in R.got) p.album[k] = (p.album[k] || 0) + R.got[k];
     p.meters = (p.meters || 0) + m; save.voyage += m;
@@ -611,7 +625,7 @@ function finish() {
   const tm = x => Math.floor(x / 60) + ':' + (x % 60 < 10 ? '0' : '') + (Math.floor(x % 60 * 10) / 10).toFixed(1);
   const facts = R.race ? (p.kid ? [[R.done ? R.race : Math.round(R.d), 'meters raced']] : [[tm(R.t), R.done ? 'for ' + R.race + ' m' : 'raced'], ...(R.done && R.ghost ? [[(R.t < R.ghost.time ? '−' : '+') + Math.abs(R.t - R.ghost.time).toFixed(1) + ' s', 'against your best']] : []), [Math.round(avg), 'average strokes/min'], [Math.round(R.cnt ? R.sumW / R.cnt : 0), 'average watts'], [row.cals, 'calories (rower’s count)']]) : p.kid ? [[R.n, 'treasures']] : [[R.n + ' of ' + total, 'collected'], [R.best, 'best streak'], [m, 'meters'], [Math.round(avg), 'average strokes/min'], [Math.round(R.cnt ? R.sumW / R.cnt : 0), 'average watts'], [row.cals, 'calories (rower’s count)']];
   $('facts').innerHTML = facts.map(([a, b]) => `<div><b>${a}</b>${b}</div>`).join('');
-  R.report = ['SKY OARS RUN v2', p.level + ' | ' + (p.kid ? 'kid' : p.effort || 'steady') + ' | base ' + usedBase + ' | ' + (R.sim ? 'practice' : 'rower') + ' | screen ' + W + 'x' + H, 'got ' + R.n + '/' + total + ' m ' + m + ' strokes ' + row.count, R.race ? 'race ' + R.race + ' time ' + R.t.toFixed(1) + ' | sec,rate,watts,me,ghost' : 'sec,rate,watts,height,target', ...R.log].join('\n');
+  R.report = ['SKY OARS RUN v3', p.level + ' | ' + (p.kid ? 'kid' : p.effort || 'steady') + ' | base ' + usedBase + ' | ' + (R.sim ? 'practice' : 'rower') + ' | screen ' + W + 'x' + H + (p.kid || R.race ? '' : ' | cue lead now ' + (p.lead || 8) + ' s, boat trailed by ' + (lag === null ? '?' : lag) + ' s'), 'got ' + R.n + '/' + total + ' m ' + m + ' strokes ' + row.count, R.race ? 'race ' + R.race + ' time ' + R.t.toFixed(1) + ' | sec,rate,watts,me,ghost' : 'sec,rate,rower rate,watts,height,target', ...R.log].join('\n');
   $('logText').hidden = true; $('doneSheet').hidden = false;
 }
 $('copyLog').onclick = async () => { const t = $('logText'); t.value = run.report; try { await navigator.clipboard.writeText(t.value); $('copyLog').textContent = 'Copied'; } catch (e) { t.hidden = false; t.focus(); t.setSelectionRange(0, 1e6); $('copyLog').textContent = 'Select the text and copy'; } setTimeout(() => $('copyLog').textContent = 'Copy run details', 2500); };
@@ -724,7 +738,7 @@ function frame(now) {
 }
 drawHome(); requestAnimationFrame(frame);
 if (!navigator.bluetooth) net('This browser can’t use Bluetooth. On an iPad or iPhone, open this page in the Bluefy app. You can still try it without the rower.');
-window.skyTest = { feed, row, get run() { return run; }, parseRower };
+window.skyTest = { parseMaker, delayOf, strokeRate, feed, row, get run() { return run; }, parseRower };
 }
 </script>
 </body>

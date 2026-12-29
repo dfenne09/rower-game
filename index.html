@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rower connection test</title>
+<style>
+:root{color-scheme:light;--ink:#12333b;--sea:#0f6b78;--sky:#bfe9ee;--go:#d83a56;--paper:#fff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--sky);color:var(--ink);font:18px/1.5 -apple-system,"Avenir Next",system-ui,sans-serif}
+main{max-width:900px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:34px;line-height:1.1;margin:0 0 6px}
+h2{font-size:22px;margin:28px 0 8px}
+p{margin:0 0 12px}
+button{font:700 19px/1.2 inherit;font-family:inherit;min-height:56px;padding:12px 22px;border:0;border-radius:14px;background:var(--go);color:#fff;margin:0 8px 10px 0}
+button.alt{background:var(--sea)}
+button:disabled{opacity:.4}
+button:focus-visible{outline:4px solid var(--ink);outline-offset:2px}
+#status{background:var(--paper);border-radius:14px;padding:14px 16px;font-weight:600;margin:6px 0 14px}
+#sky{position:relative;height:230px;border-radius:18px;overflow:hidden;background:linear-gradient(#7fd0dc,#d9f4f2 78%,var(--sea) 78%)}
+#boat{position:absolute;left:50%;bottom:8%;width:130px;margin-left:-65px}
+#coach{position:absolute;left:14px;top:10px;right:14px;font-size:26px;font-weight:800;line-height:1.15}
+#nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:12px}
+#nums div{background:var(--paper);border-radius:14px;padding:10px 14px}
+#nums b{display:block;font-size:32px;line-height:1.15;font-variant-numeric:tabular-nums}
+#nums span{font-size:15px}
+textarea{width:100%;height:190px;border:0;border-radius:14px;padding:12px;font:14px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);background:var(--paper)}
+</style>
+</head>
+<body>
+<main>
+<h1>Rower connection test</h1>
+<p>Pull the handle a few times to wake the rower. Close the MERACH app and any other rowing app first.</p>
+<div id="status" role="status">Ready to connect.</div>
+<button id="connect">Connect rower</button>
+<button id="all" class="alt">Rower not listed? Show all devices</button>
+
+<div id="sky">
+  <div id="coach">Row harder to climb</div>
+  <svg id="boat" viewBox="0 0 130 80" aria-hidden="true">
+    <path d="M62 4v48" stroke="#5a3825" stroke-width="5"/>
+    <path d="M36 8h54q8 18 0 34H36q8-17 0-34z" fill="#fff"/>
+    <path d="M50 8h13q6 18 0 34H50q6-17 0-34zM76 8h14q8 18 0 34H76q7-17 0-34z" fill="#d83a56"/>
+    <path d="M6 34q4 18 20 18h76q18 0 20-24 8 34-20 46H32Q8 70 6 34z" fill="#8a5636"/>
+    <g fill="#f6c445" stroke="#5a3825" stroke-width="2"><circle cx="38" cy="58" r="6"/><circle cx="56" cy="58" r="6"/><circle cx="74" cy="58" r="6"/><circle cx="92" cy="58" r="6"/></g>
+  </svg>
+</div>
+<div id="nums"></div>
+
+<h2>One-minute rowing test</h2>
+<p>Follow the words over the boat: 25 seconds easy, 15 seconds harder, then 20 seconds of rest. This shows how quickly the rower reacts.</p>
+<button id="run" disabled>Start one-minute test</button>
+
+<h2>Results to send back</h2>
+<p>When you finish, copy this and paste it into our chat.</p>
+<button id="copy" class="alt">Copy results</button>
+<textarea id="report" readonly aria-label="Test results"></textarea>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+const FTMS = 0x1826, ROWER_DATA = 0x2ad1, CONTROL = 0x2ad9;
+const uuid = n => '0000' + n.toString(16).padStart(4, '0') + '-0000-1000-8000-00805f9b34fb';
+
+// Decode one FTMS Rower Data packet. Fields appear only when their flag is set.
+function parseRower(dv) {
+  const out = {}, len = dv.byteLength;
+  if (len < 2) return out;
+  const f = dv.getUint16(0, true);
+  let p = 2;
+  const has = n => p + n <= len;
+  const u8 = k => { if (has(1)) out[k] = dv.getUint8(p); p += 1; };
+  const u16 = k => { if (has(2)) out[k] = dv.getUint16(p, true); p += 2; };
+  const s16 = k => { if (has(2)) out[k] = dv.getInt16(p, true); p += 2; };
+  if (!(f & 1)) { u8('rate'); if ('rate' in out) out.rate /= 2; u16('strokes'); }
+  if (f & 2) { u8('avgRate'); if ('avgRate' in out) out.avgRate /= 2; }
+  if (f & 4) { if (has(3)) out.dist = dv.getUint16(p, true) + dv.getUint8(p + 2) * 65536; p += 3; }
+  if (f & 8) u16('pace');
+  if (f & 16) u16('avgPace');
+  if (f & 32) s16('watts');
+  if (f & 64) s16('avgWatts');
+  if (f & 128) {
+    // Resistance is 1 or 2 bytes depending on the spec version: use the length to tell.
+    const rest = (f & 256 ? 5 : 0) + (f & 512 ? 1 : 0) + (f & 1024 ? 1 : 0) + (f & 2048 ? 2 : 0) + (f & 4096 ? 2 : 0);
+    if (len - p - rest >= 2) s16('resist'); else u8('resist');
+  }
+  if (f & 256) { u16('kcal'); p += 3; }
+  if (f & 512) u8('heart');
+  if (f & 1024) u8('met');
+  if (f & 2048) u16('time');
+  return out;
+}
+window.parseRower = parseRower;
+
+const fields = [['rate','Strokes per minute'],['watts','Watts'],['pace','Time per 500 m'],['dist','Meters'],['strokes','Strokes'],['kcal','Calories']];
+$('nums').innerHTML = fields.map(([k, l]) => `<div><b id="n-${k}">–</b><span>${l}</span></div>`).join('');
+
+let device, ctl, st = {}, seen = {}, packets = 0, t0 = 0, last = 0, maxGap = 0, busy = false;
+let log = [], notes = [], samples = [], drops = 0, phase = '', testStart = 0;
+const say = m => { $('status').textContent = m; };
+const note = m => { notes.push(m); report(); };
+
+function report() {
+  const secs = t0 ? (last - t0) / 1000 : 0;
+  $('report').value = [
+    'ROWER TEST v1',
+    'Browser: ' + navigator.userAgent,
+    'Bluetooth: ' + !!navigator.bluetooth + ' | secure page: ' + window.isSecureContext + ' | wake lock: ' + ('wakeLock' in navigator),
+    'Screen: ' + innerWidth + 'x' + innerHeight + ' @' + devicePixelRatio,
+    'Device: ' + (device ? device.name || '(no name)' : 'none'),
+    'Packets: ' + packets + ' in ' + secs.toFixed(0) + 's | longest gap ' + (maxGap / 1000).toFixed(1) + 's | drops ' + drops,
+    'Fields: ' + (Object.keys(seen).map(k => k + ' ' + seen[k][0] + '..' + seen[k][1]).join(', ') || 'none'),
+    ...notes.map(n => '- ' + n),
+    samples.length ? 'TEST sec,phase,rate,watts,pace,meters,strokes' : '',
+    ...samples,
+    log.length ? 'RAW' : '',
+    ...log
+  ].filter(Boolean).join('\n');
+}
+
+function onData(e) {
+  const v = e.target.value, now = performance.now();
+  if (!v) return;
+  if (!t0) { t0 = now; say('Connected and receiving data. Now try the one-minute test below.'); $('run').disabled = false; }
+  else maxGap = Math.max(maxGap, now - last);
+  last = now; packets++;
+  const d = parseRower(v);
+  Object.assign(st, d);
+  for (const k in d) { const s = seen[k] || (seen[k] = [d[k], d[k]]); s[0] = Math.min(s[0], d[k]); s[1] = Math.max(s[1], d[k]); }
+  // Keep the first packets, then a sparse sample
+  if (log.length < 12 || (packets % 10 === 0 && log.length < 40)) {
+    let h = ''; for (let i = 0; i < v.byteLength; i++) h += v.getUint8(i).toString(16).padStart(2, '0');
+    log.push(((now - t0) / 1000).toFixed(1) + ' ' + h);
+  }
+  for (const [k] of fields) if (k in st) {
+    const x = st[k];
+    $('n-' + k).textContent = k === 'pace' ? (x > 0 && x < 3600 ? Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0') : '–') : x;
+  }
+  report();
+}
+
+async function connect(showAll) {
+  if (busy) return;
+  if (!navigator.bluetooth) { say('This browser can’t use Bluetooth. On the iPad, open this page in the Bluefy app.'); report(); return; }
+  busy = true;
+  try {
+    const optionalServices = [FTMS, 0x180a, 0x180d, 0x180f, 0xfff0, 0xffe0].map(uuid);
+    say('Choose your rower. It should start with MRK-R26.');
+    const picked = await navigator.bluetooth.requestDevice(showAll
+      ? { acceptAllDevices: true, optionalServices }
+      : { filters: [{ services: [uuid(FTMS)] }, { namePrefix: 'MRK' }, { namePrefix: 'MERACH' }, { namePrefix: 'Merach' }], optionalServices });
+    if (device !== picked) {
+      device = picked;
+      device.addEventListener('gattserverdisconnected', () => { drops++; note('disconnected'); say('The rower disconnected. Pull the handle and tap Connect again.'); });
+    }
+    await subscribe();
+  } catch (err) {
+    note(err.name + ': ' + err.message);
+    say(err.name === 'NotFoundError' ? 'No rower was chosen. Pull the handle to wake it, then try again.' : 'Couldn’t connect: ' + err.message);
+  } finally { busy = false; report(); }
+}
+
+async function subscribe() {
+  say('Connecting to ' + (device.name || 'the device') + '…');
+  const server = await device.gatt.connect();
+  let svc;
+  try { svc = await server.getPrimaryService(uuid(FTMS)); }
+  catch (err) {
+    try { note('services: ' + (await server.getPrimaryServices()).map(s => s.uuid).join(', ')); } catch (e) { note('could not list services'); }
+    throw new Error('this device doesn’t offer the standard fitness service. Copy the results and send them to me.');
+  }
+  try { note('characteristics: ' + (await svc.getCharacteristics()).map(c => c.uuid.slice(4, 8)).join(', ')); } catch (e) { note('could not list characteristics'); }
+  const ch = await svc.getCharacteristic(uuid(ROWER_DATA));
+  ch.removeEventListener('characteristicvaluechanged', onData);
+  ch.addEventListener('characteristicvaluechanged', onData);
+  await ch.startNotifications();
+  say('Connected. Start rowing so the numbers appear.');
+  const before = packets;
+  // Some rowers stay silent until asked to start
+  setTimeout(async () => {
+    if (packets > before || !device.gatt.connected) return;
+    try {
+      ctl = await svc.getCharacteristic(uuid(CONTROL));
+      try { await ctl.startNotifications(); } catch (e) {}
+      await ctl.writeValue(new Uint8Array([0]));
+      await ctl.writeValue(new Uint8Array([7]));
+      note('no data after 6s: sent start request');
+    } catch (e) { note('start request failed: ' + e.message); }
+    setTimeout(() => { if (packets === before) say('Connected, but no data yet. Keep rowing. If nothing shows, copy the results and send them to me.'); }, 6000);
+  }, 6000);
+}
+
+$('connect').onclick = () => connect(false);
+$('all').onclick = () => connect(true);
+$('run').onclick = () => { samples = []; testStart = performance.now(); $('run').disabled = true; try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {} $('sky').scrollIntoView({ block: 'center' }); };
+$('copy').onclick = async () => {
+  report();
+  try { await navigator.clipboard.writeText($('report').value); $('copy').textContent = 'Copied'; }
+  catch (e) { $('report').focus(); $('report').select(); $('report').setSelectionRange(0, 1e6); $('copy').textContent = 'Selected: tap Copy'; }
+  setTimeout(() => { $('copy').textContent = 'Copy results'; }, 2500);
+};
+
+setInterval(() => {
+  if (!testStart) return;
+  const s = Math.floor((performance.now() - testStart) / 1000);
+  if (s >= 60) { testStart = 0; phase = ''; $('coach').textContent = 'All done! Copy the results below.'; $('run').disabled = false; report(); return; }
+  phase = s < 25 ? 'easy' : s < 40 ? 'hard' : 'rest';
+  $('coach').textContent = phase === 'easy' ? 'Row easy: ' + (25 - s) : phase === 'hard' ? 'Row harder! ' + (40 - s) : 'Stop and rest: ' + (60 - s);
+  samples.push([s, phase, st.rate, st.watts, st.pace, st.dist, st.strokes].map(x => x === undefined ? '' : x).join(','));
+  report();
+}, 1000);
+
+let alt = 0, peak = 40, prev = 0;
+function frame(now) {
+  const dt = Math.min(.1, (now - prev) / 1000); prev = now;
+  const live = last && now - last < 4000;
+  // Watts when the rower sends them, otherwise pace, otherwise stroke rate
+  const power = !live ? 0 : st.watts > 0 ? st.watts : st.pace > 0 && st.pace < 3600 ? 2.8 * Math.pow(500 / st.pace, 3) : (st.rate || 0) * 2;
+  peak = Math.max(peak, power);
+  alt += (power / peak - alt) * Math.min(1, dt / .8);
+  $('boat').style.transform = `translateY(${-alt * 95}px) rotate(${Math.sin(now / 700) * 2}deg)`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+if (!navigator.bluetooth) say('This browser can’t use Bluetooth. On the iPad, open this page in the Bluefy app.');
+report();
+}
+</script>
+</body>
+</html>
